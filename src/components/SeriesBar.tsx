@@ -97,17 +97,19 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onP
         })}
       </div>
       <div className="phase-row">
-        <span className="now-step mono">
+        <span className="now-step">
           {step ? (
             <>
-              NOW <span className={step.side === 'blue' ? 'c-blue' : 'c-red'}>{step.label}</span> · {actorName} {step.kind} · {step.phase}
+              <span className="now-k">Now</span> <span className={`code ${step.side === 'blue' ? 'c-blue' : 'c-red'}`}>{step.label}</span> · {actorName} {step.kind} · {step.phase}
             </>
           ) : (
-            <>GAME {g.n} DRAFT LOCKED · 20/20</>
+            <>
+              Game {g.n} draft locked · <span className="code">20/20</span>
+            </>
           )}
         </span>
         <span className="label">
-          Fearless {series.mode === 'hard' ? 'hard · both teams locked' : series.mode === 'soft' ? 'soft · own picks locked' : 'off · standard draft'}
+          {series.mode === 'hard' ? 'Hard Fearless · both teams locked' : series.mode === 'soft' ? 'Soft Fearless · own picks locked' : 'Fearless off · standard draft'}
         </span>
       </div>
     </div>

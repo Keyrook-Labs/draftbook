@@ -482,7 +482,7 @@ describe('dataset and anti-AI-slop CSS hygiene', () => {
     for (const r of ['TOP', 'JGL', 'MID', 'BOT', 'SUP'] as const) expect(CHAMPIONS.filter((c) => c.roles[0] === r).length).toBeGreaterThanOrEqual(10);
   });
 
-  it('app.css uses the broadcast palette with no glow, neon, pill chips or severity stripes', () => {
+  it('app.css uses the broadcast palette with no neon glow, pill chips or severity stripes', () => {
     const css = readFileSync(fileURLToPath(new URL('../styles/app.css', import.meta.url)), 'utf8');
     for (const token of ['#0B0E14', '#12161F', 'rgba(235, 239, 246, 0.09)', '#ECEFF4', '#00AEEF', '#E63946', '#C89B3C', '#2DD4A8']) {
       expect(css).toContain(token);
@@ -491,10 +491,25 @@ describe('dataset and anti-AI-slop CSS hygiene', () => {
     // no purple / violet neon
     expect(css).not.toMatch(/#(8b5cf6|a855f7|7c3aed|9333ea|c084fc|6d28d9|d946ef|e879f9)/i);
     expect(css).not.toMatch(/\b(purple|violet|magenta|fuchsia)\b/i);
-    // no glows or text glows
-    expect(css).not.toMatch(/box-shadow/);
+    // shadows are elevation only: dark rgba(0,0,0,x) drops and faint white specular bevels (alpha <= 0.16),
+    // never coloured glows; no text glows or drop-shadow filters at all
+    const shadows = [...css.matchAll(/(?:box-shadow|--spec(?:-hi)?|--lift(?:-sm)?):([^;]+);/g)].map((m) => m[1]);
+    expect(shadows.length).toBeGreaterThan(0);
+    for (const sh of shadows) {
+      expect(sh).not.toMatch(/#[0-9a-f]{3,8}\b|hsla?\(|\b(?:white|black|blue|red|cyan|gold)\b/i);
+      for (const [, r, gg, bb, alpha] of sh.matchAll(/rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/g)) {
+        const rgb = `${r},${gg},${bb}`;
+        expect(['0,0,0', '255,255,255']).toContain(rgb);
+        if (rgb === '255,255,255') expect(Number(alpha)).toBeLessThanOrEqual(0.16);
+      }
+      const vars = sh.match(/var\(--[a-z-]+\)/g) ?? [];
+      for (const v of vars) expect(['var(--spec)', 'var(--spec-hi)', 'var(--lift)', 'var(--lift-sm)']).toContain(v);
+    }
     expect(css).not.toMatch(/text-shadow/);
     expect(css).not.toMatch(/drop-shadow/);
+    // zero-scroll 1280x800 desk frame stays intact
+    expect(css).toMatch(/\.desk \{[^}]*min-width: 1280px; min-height: 800px;[^}]*overflow: hidden;/);
+    expect(css).toMatch(/\.grid \{[^}]*repeat\(15, 1fr\)/);
     // no pill / oval chips
     expect(css).not.toMatch(/border-radius:\s*(9{2,}px|[2-9]\dpx|50%|\d+rem)/);
     // border-left only ever as a neutral 1px hairline divider, never a coloured stripe

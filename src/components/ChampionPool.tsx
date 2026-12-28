@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import { champ } from '../data/champions';
 import type { LockInfo } from '../engine/draft';
 import { ROLES, type Champion, type Role } from '../engine/types';
-import { Emblem, RoleCrest } from './Glyphs';
+import { ARCH, ArchMark, Emblem, RoleCrest, archVars, archetypeOf } from './Glyphs';
 
 export interface TileInfo {
   c: Champion;
@@ -68,24 +68,31 @@ export function ChampionPool(p: Props) {
         {p.tiles.map((t) => {
           const disabled = t.state !== 'open';
           const rank = p.ranks.get(t.c.id);
+          const arch = archetypeOf(t.c);
           const title = t.lock
             ? `${t.c.name} — Fearless-locked: picked by ${p.teamTag(t.lock.by)} in G${t.lock.game}`
             : t.state === 'used'
               ? `${t.c.name} — already used this game (${t.usedAs})`
-              : `${t.c.name} · ${t.c.roles.join('/')} · ${t.c.damage} · Tier ${t.c.tier}`;
+              : `${t.c.name} · ${ARCH[arch].label} · ${t.c.roles.join('/')} · ${t.c.damage} · Tier ${t.c.tier}`;
           return (
             <button
               key={t.c.id}
               role="option"
               aria-selected={p.hl === t.c.id}
               aria-disabled={disabled}
-              className={`tile ${t.state}${p.hl === t.c.id ? ' hl' : ''}`}
+              className={`tile ${t.state} arch-${arch}${p.hl === t.c.id ? ' hl' : ''}`}
+              style={archVars(arch)}
               disabled={disabled}
               title={title}
               onMouseEnter={() => !disabled && p.setHl(t.c.id)}
               onClick={() => p.onLock(t.c.id)}
             >
-              {t.lock && <span className="badge">LOCKED G{t.lock.game}</span>}
+              <ArchMark arch={arch} size={34} className="wm" />
+              {t.lock && (
+                <span className="seal" aria-label={`Fearless-locked G${t.lock.game}`}>
+                  <LockGlyph />G{t.lock.game}
+                </span>
+              )}
               {!t.lock && t.softLock && <span className="badge soft">{p.teamTag(t.softLock.by)} G{t.softLock.game}</span>}
               {t.state === 'used' && <span className="badge use">{t.usedAs}</span>}
               {rank !== undefined && !disabled && <span className="rank">{rank}</span>}
@@ -96,5 +103,14 @@ export function ChampionPool(p: Props) {
         })}
       </div>
     </section>
+  );
+}
+
+function LockGlyph() {
+  return (
+    <svg width="7" height="8" viewBox="0 0 7 8" aria-hidden="true">
+      <path d="M1.6 3.4V2.3a1.9 1.9 0 0 1 3.8 0v1.1" fill="none" stroke="currentColor" strokeWidth="1" />
+      <rect x="0.5" y="3.4" width="6" height="4.2" rx="0.6" fill="currentColor" />
+    </svg>
   );
 }

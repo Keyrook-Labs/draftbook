@@ -70,14 +70,14 @@ function Coach({ series, recs, ev, onLock }: Props) {
     <div className="coach">
       <div className="col">
         <div className="panel-h">
-          <span className="t">Next slot</span>
+          <span className="t">{step ? `Next ${step.kind} recommendations` : 'Next pick recommendations'}</span>
           <span className="label">
             {step && actor ? (
               <>
-                <span className={step.side === 'blue' ? 'c-blue' : 'c-red'}>{step.label}</span> · {tagOf(actor)} {step.kind} · click to lock
+                <span className={`code ${step.side === 'blue' ? 'c-blue' : 'c-red'}`}>{step.label}</span> · {tagOf(actor)} · click to lock
               </>
             ) : (
-              'draft locked'
+              'Draft locked'
             )}
           </span>
         </div>
@@ -115,9 +115,9 @@ function Coach({ series, recs, ev, onLock }: Props) {
 
       <div className="col">
         <div className="panel-h">
-          <span className="t">Damage split</span>
+          <span className="t">Damage profile</span>
           <span className="edge" title="Composite = 0.5·radar + 0.3·spikes + 0.2·cohesion">
-            EDGE <span className={ev.edge >= 0 ? 'c-blue' : 'c-red'}>{edgeSide} {ev.edge >= 0 ? '+' : '−'}{Math.abs(ev.edge).toFixed(1)}</span>
+            <span className="edge-k">Edge</span> <span className={ev.edge >= 0 ? 'c-blue' : 'c-red'}>{edgeSide} {ev.edge >= 0 ? '+' : '−'}{Math.abs(ev.edge).toFixed(1)}</span>
           </span>
         </div>
         <div className="dmg">
@@ -149,7 +149,7 @@ function Coach({ series, recs, ev, onLock }: Props) {
         </div>
         <SpikeChart blue={ev.blue.curve} red={ev.red.curve} width={212} height={104} fluid />
         <div className="panel-h" style={{ marginTop: 6 }}>
-          <span className="t">Objective radar</span>
+          <span className="t">Objective priority</span>
         </div>
         <div className="radar-wrap">
           <RadarChart blue={ev.blue.radar} red={ev.red.radar} size={104} />
@@ -211,7 +211,7 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
       <div className="col">
         <div className="panel-h">
           <span className="t">{opp.name} comfort pools</span>
-          <span className="label">S sig · C comfort · P pocket · gold = locked</span>
+          <span className="label">S sig · C comfort · P pocket</span>
         </div>
         <table className="roster">
           <tbody>
@@ -253,7 +253,7 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
           {(['blue', 'red'] as const).map((s) => (
             <div key={s}>
               <span className={`label ${s === 'blue' ? 'c-blue' : 'c-red'}`}>
-                on {s} {oppSide === s ? '· today' : ''}
+                On {s} {oppSide === s ? '· today' : ''}
               </span>
               <ul>
                 {opp.bans[s].slice(0, 4).map((b) => (
@@ -283,7 +283,7 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
       <div className="col">
         <div className="panel-h">
           <span className="t">Pinch-ban targets</span>
-          <span className="label">{canBanNow ? 'click to ban' : 'live'}</span>
+          <span className="label">{canBanNow ? 'Click to ban' : 'Live'}</span>
         </div>
         <div className="pinch">
           {pinch.length === 0 && <div className="empty-note">No open comfort picks left to pinch.</div>}
@@ -314,7 +314,7 @@ function Plan({ series, onSaveBranch, onLoadBranch, onDeleteBranch, onNotes }: P
       <div className="col">
         <div className="panel-h">
           <span className="t">What-if branches</span>
-          <span className="label">snapshot G{g.n} · switch instantly</span>
+          <span className="label">Snapshot G{g.n} · switch instantly</span>
         </div>
         <form
           className="save-row"
@@ -373,7 +373,7 @@ function Plan({ series, onSaveBranch, onLoadBranch, onDeleteBranch, onNotes }: P
       <div className="col">
         <div className="panel-h">
           <span className="t">Macro gameplan notes</span>
-          <span className="label">on stage sheet</span>
+          <span className="label">Printed on stage sheet</span>
         </div>
         <textarea className="field" value={series.notes} onChange={(e) => onNotes(e.target.value)} placeholder="Level-1, grubs vs drake call, Atakhan setup, side-lane assignments…" aria-label="Gameplan notes" />
       </div>

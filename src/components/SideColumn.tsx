@@ -4,7 +4,7 @@ import { champ } from '../data/champions';
 import { DRAFT_SEQUENCE, currentStep, gameBans, seriesScore, stepLabelOf, teamOnSide, teamProfile, winsNeeded } from '../engine/draft';
 import type { RolePool } from '../engine/macro';
 import { ROLES, type Role, type Series, type Side } from '../engine/types';
-import { Emblem, RoleCrest } from './Glyphs';
+import { ArchMark, Emblem, RoleCrest, archVars, archetypeOf } from './Glyphs';
 
 interface Props {
   series: Series;
@@ -90,13 +90,15 @@ export function SideColumn({ series, side, pools, ghost, swapSel, onSwapPick, on
           const isGhost = !id && ghost?.role === role;
           const player = roster.find((p) => p.role === role)?.handle ?? role;
           const c = id ? champ(id) : isGhost && ghost ? champ(ghost.id) : null;
-          const cls = ['slot', id ? 'filled' : '', isGhost ? 'target' : '', swapSel === role ? 'swapsel' : '', dragOver === role ? 'dragover' : '']
+          const arch = c ? archetypeOf(c) : null;
+          const cls = ['slot', id ? 'filled' : '', arch ? `arch-${arch}` : '', isGhost ? 'target' : '', swapSel === role ? 'swapsel' : '', dragOver === role ? 'dragover' : '']
             .filter(Boolean)
             .join(' ');
           return (
             <div
               key={role}
               className={cls}
+              style={arch ? archVars(arch) : undefined}
               draggable={!!id}
               onDragStart={(e) => {
                 e.dataTransfer.setData('text/x-draftbook-role', `${side}:${role}`);
@@ -115,6 +117,7 @@ export function SideColumn({ series, side, pools, ghost, swapSel, onSwapPick, on
                 if (s === side && r && r !== role) onDropSwap(r as Role, role);
               }}
             >
+              {arch && <ArchMark arch={arch} size={86} className="wm" />}
               <div className="role">
                 <RoleCrest role={role} size={15} />
                 <span>{role}</span>
@@ -123,7 +126,20 @@ export function SideColumn({ series, side, pools, ghost, swapSel, onSwapPick, on
                 <div className="player">{player}</div>
                 <div className={`champ${!c ? ' empty' : ''}${isGhost ? ' ghost' : ''}`}>{c ? c.name : '—'}</div>
                 <div className="tags">
-                  {isGhost ? 'Preview · Enter to lock' : c ? `${c.damage} · ${c.tags.slice(0, 2).join(' · ')}` : '\u00a0'}
+                  {isGhost ? (
+                    <span className="hint">Preview · Enter to lock</span>
+                  ) : c ? (
+                    <>
+                      <span className={`pill dmg-${c.damage.toLowerCase()}`}>{c.damage}</span>
+                      {c.tags.slice(0, 2).map((t) => (
+                        <span key={t} className="pill">
+                          {t}
+                        </span>
+                      ))}
+                    </>
+                  ) : (
+                    <span className="hint">{'\u00a0'}</span>
+                  )}
                 </div>
               </div>
               <div className="meta">
