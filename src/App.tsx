@@ -1,5 +1,6 @@
 import { Braces, Printer, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { BriefButton } from './components/BriefButton';
 import { ChampionPool, type TileInfo } from './components/ChampionPool';
 import { SeriesBar } from './components/SeriesBar';
 import { SideColumn } from './components/SideColumn';
@@ -16,6 +17,7 @@ import {
   deleteBranch,
   fearlessLocks,
   loadBranch,
+  lockProvenance,
   other,
   priorPick,
   saveBranch,
@@ -87,8 +89,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
       .slice()
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((c): TileInfo => {
-        const lock = locks.get(c.id);
         if (g.actions.includes(c.id)) return { c, state: 'used', usedAs: stepLabelOf(g, c.id) ?? '' };
+        const lock = locks.has(c.id) ? lockProvenance(series, series.active, relevant, c.id) : null;
         if (lock) return { c, state: 'locked', lock };
         const pp = series.mode === 'soft' ? priorPick(series, series.active, c.id) : null;
         return { c, state: step ? 'open' : 'used', softLock: pp ?? undefined, usedAs: step ? undefined : '—' };
@@ -170,7 +172,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         return;
       }
       if (typing) return;
+      const onLockedTile = t.matches('.tile.locked');
       if (e.key === 'Enter') {
+        // Locked tiles and the clock / brief buttons keep native Enter: it must not lock the highlighted champion.
+        if (onLockedTile || t.hasAttribute('data-native-enter')) return;
         if (hl) {
           e.preventDefault();
           lock(hl);
@@ -181,11 +186,13 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         setQuery('');
         setSwapSel(null);
         searchRef.current?.blur();
+        if (onLockedTile) t.blur();
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!actionable.length) return;
         e.preventDefault();
+        if (onLockedTile) t.blur();
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           const i = Math.max(0, actionable.indexOf(hl ?? ''));
           const d = e.key === 'ArrowRight' ? 1 : -1;
@@ -274,15 +281,18 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           ))}
         </div>
         <span className="vsep" />
-        <button className="tbtn" onClick={() => run(undo)} disabled={g.actions.length === 0} title="Undo last draft step (Z)">
-          <Undo2 size={13} /> Undo <span className="kbd">Z</span>
-        </button>
-        <button className="tbtn" onClick={() => setJsonOpen(true)} title="Series JSON export/import, and match-data import (GRID JSON / Pro CSV)">
-          <Braces size={13} /> JSON
-        </button>
-        <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
-          <Printer size={13} /> Stage sheet
-        </button>
+        <div className="actions">
+          <button className="tbtn" onClick={() => run(undo)} disabled={g.actions.length === 0} title="Undo last draft step (Z)">
+            <Undo2 size={13} /> Undo <span className="kbd">Z</span>
+          </button>
+          <button className="tbtn" onClick={() => setJsonOpen(true)} title="Series JSON export/import, and match-data import (GRID JSON / Pro CSV)">
+            <Braces size={13} /> JSON
+          </button>
+          <BriefButton series={series} flash={flash} />
+          <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
+            <Printer size={13} /> Stage sheet
+          </button>
+        </div>
       </header>
 
       <main className="board">

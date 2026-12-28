@@ -5,13 +5,13 @@
 **Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
-![Mid-draft desk: Game 3 after RP4, with damage split, power-spike curve, objective radar and comp cohesion live](docs_dev/screenshot-board.png)
+![Mid-draft desk: Game 3 after RP4, with the 30-second turn clock, Copy Discord Brief, a Fearless lock provenance card on Orianna, damage split, power-spike curve, objective radar and comp cohesion](docs_dev/screenshot-board.png)
 
 | Scout · APX dossier | A4 landscape stage sheet |
 |---|---|
 | ![Scout tab: Apex Legion comfort pools by tier, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable stage sheet at #/sheet](docs_dev/screenshot-sheet.png) |
 
-Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the tactical callout open on Leona; the scout shot is the default Game 3 BP1 state.
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna; the scout shot is the default Game 3 BP1 state.
 
 ![Import Match Data tab with the sample Pro CSV parsed into a live scouting profile preview](docs_dev/screenshot-import.png)
 
@@ -35,6 +35,9 @@ DRAFTBOOK answers those questions live during the draft.
 
 - **Tournament draft engine.** The exact 20-step pro order (`BB1 RB1 BB2 RB2 BB3 RB3 → BP1 RP1 RP2 BP2 BP3 RP3 → RB4 BB4 RB5 BB5 → RP4 BP4 BP5 RP5`), with undo, Blue/Red side swap, flex role swap (drag a pick onto another role, or click the ⇅ buttons), and Bo3/Bo5 game tabs.
 - **Fearless modes.** Hard (both teams locked), Soft (own picks locked), and Standard. Locked champions carry a gold `LOCKED G1` / `LOCKED G2` badge and cannot be drafted.
+- **Lock provenance.** Hovering or focusing a locked champion shows where the lock came from, e.g. `Locked · Game 1 · Blue Side (Cloud9) · Hard Fearless`, with the draft slot, role and player.
+- **Stage turn clock.** A 30-second pro turn clock sits under the draft timeline with Start, Pause and Reset. It is paused at `0:30` until you start it. While it runs, every new pick or ban restarts it at 30 seconds. Under 10 seconds it turns amber, and at zero it shows `TIME` in crimson.
+- **Copy Discord Brief.** One click copies a Markdown series brief for the staff Discord: Fearless mode and locked count (`X/71`), current game, both sides' picks and bans, the two thinnest opponent pools to pinch-ban, an AD / AP / True damage split and each side's power-spike window. It stays within one 2,000-character message and defuses `@` mentions from imported names.
 - **Fearless pool watch.** A per-role pip strip for both teams shows open, locked and used comfort picks plus the remaining Tier-1 count. An alert fires when a role is down to two picks, e.g. *"Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta"*.
 - **Draft coach.** Ranks the top five picks or bans for the slot on the clock. Every point is explained (`+14 Tier-1 meta pick`, `+18.7 Denies Kairo comfort (BOT)`, `+10 Fixes AP damage gap`, `−6 Burns scarce G4 MID comfort`). Click a recommendation to lock it in.
 - **Step / Play out.** Two buttons in the series bar play the draft forward with Draftbook's own #1 recommendation: **Step** (or `N`) locks one slot, **Play out G3** finishes the active game in one click. Both run through the same rules engine as a manual lock, so Fearless is enforced at every slot, and `Z` undoes one action at a time.
@@ -75,18 +78,20 @@ For demos and visual checks, open the app with **`?demo=mid`** (for example `htt
 | `Enter` | Lock the highlighted champion into the active slot |
 | `N` | Step: lock Draftbook's #1 recommendation |
 | `Z` | Undo one draft step |
-| `Esc` | Clear search and cancel a pending role swap |
+| `Esc` | Clear search, cancel a pending role swap and dismiss the hover card |
 
 ## Architecture
 
 ```
 src/
   engine/types.ts      Plain serialisable domain types
-  engine/draft.ts      Pure draft engine: sequence, Fearless locks, undo, swaps, branches, JSON
+  engine/draft.ts      Pure draft engine: sequence, Fearless locks and provenance, undo, swaps, branches, JSON
   engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations, Step/Play out,
                        tactical callout, series attrition
   engine/importer.ts   Pro CSV + GRID-style JSON → opponent scouting profile
-  engine/draft.test.ts Vitest suite (45 tests)
+  engine/brief.ts      Discord Markdown series brief
+  engine/turnClock.ts  30-second turn clock (time is passed in, so it is deterministic)
+  engine/draft.test.ts Vitest suite (59 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid
@@ -106,12 +111,12 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (45 tests)
+npm test             # vitest (59 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid` (with tactical callouts on edge tiles), the Scout and Branches & Plan tabs, the Import / Export modal with the sample CSV loaded, the Scout tab after import, and the stage sheet, with no console errors. `npm audit` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid` (with tactical callouts on edge tiles and provenance cards on all 20 locked tiles), the turn clock in its amber and `TIME` states, every preset, the Scout and Branches & Plan tabs, the Import / Export modal with the sample CSV loaded, the Scout tab after import, and the stage sheet, with no console errors. `npm audit` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 

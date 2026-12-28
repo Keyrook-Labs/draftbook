@@ -1,5 +1,6 @@
 import { CHAMPIONS, champ } from '../data/champions';
 import {
+  DRAFT_SEQUENCE,
   DraftError,
   act,
   activeGame,
@@ -73,6 +74,44 @@ export function damageSplit(ids: string[]): DamageSplit {
   return { physical, magic: 100 - physical, flag };
 }
 
+/** Whole percentages that always add up to 100 (largest remainder). Input shares must sum to 1. */
+function toPercents(shares: number[]): number[] {
+  const exact = shares.map((s) => s * 100);
+  const out = exact.map((v) => Math.floor(v + 1e-9));
+  const order = exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  const missing = 100 - out.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < missing; k++) out[order[k][1]]++;
+  return out;
+}
+
+export interface DamageProfile {
+  ad: number;
+  ap: number;
+  trueDmg: number;
+}
+
+/**
+ * Three-way AD / AP / True split. Uses the same weights as `damageSplit`, and
+ * carves each champion's true-damage share out of its AD and AP proportionally.
+ */
+export function damageProfile(ids: string[]): DamageProfile | null {
+  if (ids.length === 0) return null;
+  let w = 0;
+  let ad = 0;
+  let ap = 0;
+  let td = 0;
+  for (const id of ids) {
+    const c = champ(id);
+    const k = damageWeight(c);
+    w += k;
+    ad += k * (1 - c.trueShare) * physShare(c);
+    ap += k * (1 - c.trueShare) * (1 - physShare(c));
+    td += k * c.trueShare;
+  }
+  const [a, b, t] = toPercents([ad / w, ap / w, td / w]);
+  return { ad: a, ap: b, trueDmg: t };
+}
+
 // ── Power spike curve ───────────────────────────────────────────────────────
 
 export interface SpikeCurve {
@@ -92,6 +131,29 @@ export function spikeCurve(ids: string[]): SpikeCurve | null {
   }
   const n = ids.length;
   return { early: round1(sum.early / n), mid: round1(sum.mid / n), late: round1(sum.late / n) };
+}
+
+export type GamePhase = keyof SpikeCurve;
+
+export interface PowerWindow {
+  phase: GamePhase;
+  /** Average spike lead over the other side in that phase; null when the other side has no picks yet. */
+  lead: number | null;
+}
+
+/**
+ * The phase where `mine` holds its largest spike lead over `theirs`. Without
+ * enemy picks it is simply the peak phase. Null when there are no picks or no
+ * phase with a lead of at least one point.
+ */
+export function powerWindow(mine: SpikeCurve | null, theirs: SpikeCurve | null): PowerWindow | null {
+  if (!mine) return null;
+  const phases: GamePhase[] = ['early', 'mid', 'late'];
+  const margin = (p: GamePhase) => mine[p] - (theirs ? theirs[p] : 0);
+  const phase = phases.reduce((best, p) => (margin(p) > margin(best) ? p : best));
+  if (!theirs) return { phase, lead: null };
+  const lead = Math.round(margin(phase));
+  return lead >= 1 ? { phase, lead } : null;
 }
 
 // ── Objective win-condition radar ───────────────────────────────────────────
@@ -490,6 +552,48 @@ export function pinchBanTargets(series: Series, target: TeamKey, limit = 6, gi =
     .filter((x) => x.value > 0)
     .sort((a, b) => b.value - a.value || a.champ.localeCompare(b.champ))
     .slice(0, limit);
+}
+
+export interface PinchAlert {
+  role: Role;
+  player: string;
+  /** Scouted champions still available to this player, best tier first. */
+  left: string[];
+}
+
+export interface PinchWatch {
+  /** `live`: bans for this game. `next`: this game's bans are done, look ahead. `final`: no bans left. */
+  horizon: 'live' | 'next' | 'final';
+  /** Game number the alerts apply to. */
+  game: number;
+  alerts: PinchAlert[];
+}
+
+/**
+ * The thinnest role pools of `target`, for the next bans the other team gets to
+ * make: fewest champions left, then the higher best tier (a ban there costs
+ * more), then role order.
+ */
+export function pinchWatch(series: Series, target: TeamKey = 'away', limit = 2, gi = series.active): PinchWatch {
+  const g = series.games[gi];
+  const bansLeft = DRAFT_SEQUENCE.slice(g.actions.length).some((s) => s.kind === 'ban' && teamOnSide(g, s.side) !== target);
+  const horizon: PinchWatch['horizon'] = bansLeft ? 'live' : gi + 1 < series.format ? 'next' : 'final';
+  const game = horizon === 'next' ? g.n + 1 : g.n;
+  if (horizon === 'final') return { horizon, game, alerts: [] };
+
+  const filled = g.roles[sideOfTeam(g, target)];
+  const lockedLater = locksAfter(series, gi, target, []);
+  const alerts = poolStatus(series, target, gi)
+    .filter((rp) => horizon === 'next' || !filled[rp.role])
+    .map((rp) => {
+      // Entries are already ordered Signature → Comfort → Pocket.
+      const left = rp.entries.filter((e) => (horizon === 'live' ? e.state === 'open' : !lockedLater.has(e.champ)));
+      return { role: rp.role, player: rp.player, left: left.map((e) => e.champ), best: left.length ? TIER_W[left[0].tier] : 0 };
+    })
+    .sort((a, b) => a.left.length - b.left.length || b.best - a.best || ROLES.indexOf(a.role) - ROLES.indexOf(b.role))
+    .slice(0, limit)
+    .map(({ role, player, left }) => ({ role, player, left }));
+  return { horizon, game, alerts };
 }
 
 // ── Autopilot: play the draft forward with Draftbook's own top recommendation ─

@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CHAMPIONS, champ } from '../data/champions';
@@ -18,6 +18,7 @@ import {
   gamePicks,
   isComplete,
   loadBranch,
+  lockProvenance,
   playGame,
   saveBranch,
   setActive,
@@ -34,13 +35,16 @@ import {
   autoFill,
   autoStep,
   cohesion,
+  damageProfile,
   damageSplit,
   depletionAlerts,
   evaluate,
   objectiveRadar,
   pinchBanTargets,
   pinchValue,
+  pinchWatch,
   poolStatus,
+  powerWindow,
   recommend,
   recommendNextSlot,
   seriesAttrition,
@@ -56,6 +60,19 @@ import {
   parseProCsv,
   resolveChampion,
 } from './importer';
+import { DISCORD_LIMIT, discordSafe, formatDiscordBrief } from './brief';
+import {
+  TURN_MS,
+  clockLabel,
+  createClock,
+  pauseClock,
+  resetClock,
+  startClock,
+  syncTurn,
+  tickClock,
+  turnKeyOf,
+  urgencyOf,
+} from './turnClock';
 import type { Series, TeamProfile } from './types';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -631,9 +648,229 @@ describe('tactical callout and series attrition', () => {
   });
 });
 
-// ── 9. Data & CSS hygiene ───────────────────────────────────────────────────
+// ── 9. Pro turn clock ───────────────────────────────────────────────────────
+
+describe('pro 30-second turn clock', () => {
+  const running = () => startClock(createClock('t:1:0'));
+
+  it('is paused at 0:30 by default and ignores time until started', () => {
+    const c = createClock('t:1:0');
+    expect(c).toEqual({ remainingMs: 30_000, running: false, turn: 't:1:0' });
+    expect(clockLabel(c)).toBe('0:30');
+    expect(tickClock(c, 5_000)).toBe(c);
+    const paused = pauseClock(tickClock(startClock(c), 4_000));
+    expect(clockLabel(paused)).toBe('0:26');
+    expect(tickClock(paused, 4_000)).toBe(paused);
+    expect(clockLabel(startClock(paused))).toBe('0:26');
+    expect(resetClock(paused)).toEqual(c);
+  });
+
+  it('clamps ticks to the 0-30s range', () => {
+    const c = running();
+    for (const bad of [0, -5_000, Number.NaN]) expect(tickClock(c, bad).remainingMs).toBe(TURN_MS);
+    const out = tickClock(c, 90_000);
+    expect(out.remainingMs).toBe(0);
+    expect(clockLabel(out)).toBe('TIME');
+    expect(tickClock(out, 1_000)).toBe(out);
+    expect(startClock(out).remainingMs).toBe(TURN_MS); // Start on TIME runs a fresh turn
+  });
+
+  it('turns urgent under 10 seconds and expires at zero', () => {
+    const at = (ms: number) => tickClock(running(), TURN_MS - ms);
+    expect([clockLabel(at(10_000)), urgencyOf(at(10_000))]).toEqual(['0:10', 'calm']);
+    expect([clockLabel(at(9_001)), urgencyOf(at(9_001))]).toEqual(['0:10', 'calm']);
+    expect([clockLabel(at(9_000)), urgencyOf(at(9_000))]).toEqual(['0:09', 'urgent']);
+    expect([clockLabel(at(1)), urgencyOf(at(1))]).toEqual(['0:01', 'urgent']);
+    expect([clockLabel(at(0)), urgencyOf(at(0))]).toEqual(['TIME', 'expired']);
+  });
+
+  it('gives each new pick or ban a fresh 30s while running', () => {
+    let s = fresh();
+    let c = tickClock(startClock(createClock(turnKeyOf(s))), 21_000);
+    expect(syncTurn(c, turnKeyOf(s))).toBe(c); // same turn: untouched
+    s = act(s, 'kalista'); // BB1 locked
+    c = syncTurn(c, turnKeyOf(s));
+    expect(c).toMatchObject({ remainingMs: TURN_MS, running: true });
+    // also after TIME, and on the pick that follows the ban phase
+    for (const id of G1.slice(1, 7)) {
+      s = act(s, id);
+      c = syncTurn(tickClock(c, 60_000), turnKeyOf(s));
+      expect([c.remainingMs, c.running]).toEqual([TURN_MS, true]);
+    }
+    // a paused clock stays paused, but the new turn still starts from 0:30
+    c = pauseClock(tickClock(c, 12_000));
+    s = act(s, G1[7]);
+    expect(syncTurn(c, turnKeyOf(s))).toMatchObject({ remainingMs: TURN_MS, running: false });
+  });
+
+  it('stops when the draft is complete and nobody is on the clock', () => {
+    const done = playGame(fresh(), 0, G1);
+    expect(turnKeyOf(done)).toBeNull();
+    const c = syncTurn(running(), turnKeyOf(done));
+    expect(c).toEqual({ remainingMs: TURN_MS, running: false, turn: null });
+    expect(startClock(c)).toBe(c);
+  });
+});
+
+// ── 10. Discord series brief ────────────────────────────────────────────────
+
+describe('discord series brief', () => {
+  it('formats the ?demo=mid Game 3 state exactly', () => {
+    const s = demoMidSeries();
+    const before = toJSON(s);
+    expect(formatDiscordBrief(s)).toBe(
+      [
+        '### Cloud9 vs Apex Legion · G3 (Bo5)',
+        '**Hard Fearless** · **20/71 locked** · Series C9 1–1 APX · BP4: C9 to pick',
+        '🔵 **Blue · Cloud9**',
+        '> Picks: TOP — · JGL Lee Sin · MID Syndra · BOT — · SUP Alistar',
+        '> Bans: Kalista, Ezreal, Skarner, Aphelios, Zeri',
+        '🔴 **Red · Apex Legion**',
+        '> Picks: TOP Renekton · JGL Jax · MID Aurora · BOT Smolder · SUP —',
+        '> Bans: Azir, Rumble, Hwei, Camille, Ashe',
+        '**Pinch-ban alerts · APX · prep for G4**',
+        '1. SUP (Halberd) · 2 left: Leona, Braum',
+        '2. JGL (Wraithe) · 3 left: Skarner, Jarvan IV, Nidalee',
+        '**Damage split (AD / AP / True)**',
+        'C9 41% / 57% / 2% · APX 44% / 53% / 3%',
+        '**Power-spike window**',
+        'C9 Early (0–14m) +11 · APX Late (26m+) +15',
+        '-# Synthetic scrim data · not official Riot or GRID stats',
+      ].join('\n'),
+    );
+    expect(formatDiscordBrief(demoMidSeries())).toBe(formatDiscordBrief(s));
+    expect(toJSON(s)).toBe(before);
+  });
+
+  it('formats Game 1 exactly, with pinch prep for Game 2', () => {
+    expect(formatDiscordBrief(setActive(demoMidSeries(), 0))).toBe(
+      [
+        '### Cloud9 vs Apex Legion · G1 (Bo5)',
+        '**Hard Fearless** · **0/71 locked** · Series C9 1–1 APX · Draft locked 20/20',
+        '🔵 **Blue · Cloud9**',
+        '> Picks: TOP Ambessa · JGL Sejuani · MID Orianna · BOT Varus · SUP Rakan',
+        '> Bans: Kalista, Vi, Rell, Jax, Aurora',
+        '🔴 **Red · Apex Legion**',
+        "> Picks: TOP Gnar · JGL Xin Zhao · MID Taliyah · BOT Kai'Sa · SUP Nautilus",
+        "> Bans: Rumble, Azir, K'Sante, Alistar, Leona",
+        '**Pinch-ban alerts · APX · prep for G2**',
+        "1. TOP (Bastion) · 5 left: K'Sante, Rumble, Renekton, Ornn, Jayce",
+        '2. BOT (Kairo) · 5 left: Kalista, Xayah, Ezreal, Aphelios, Zeri',
+        '**Damage split (AD / AP / True)**',
+        'C9 45% / 55% / 0% · APX 50% / 50% / 0%',
+        '**Power-spike window**',
+        'C9 Late (26m+) +5 · APX Early (0–14m) +6',
+        '-# Synthetic scrim data · not official Riot or GRID stats',
+      ].join('\n'),
+    );
+  });
+
+  it('reports this game while bans remain, per-team locks in Soft, and an empty board', () => {
+    const apex = buildPreset('c9-vs-apx-bo5');
+    expect(pinchWatch(apex)).toMatchObject({ horizon: 'live', game: 3 });
+    // the thinnest pool is the one the desk is already alerting on
+    expect(pinchWatch(apex).alerts[0]).toEqual({ role: 'BOT', player: 'Kairo', left: ['aphelios', 'zeri'] });
+    expect(depletionAlerts(apex)[0].text).toContain('Red Bot comfort pool down to 2');
+    expect(formatDiscordBrief(apex)).toContain('**Pinch-ban alerts · APX · G3 bans**\n1. BOT (Kairo) · 2 left: Aphelios, Zeri');
+
+    const soft = formatDiscordBrief(setMode(apex, 'soft'));
+    expect(soft).toContain('**Soft Fearless** · locked **C9 10/71**, **APX 10/71**');
+    expect(formatDiscordBrief(setMode(apex, 'standard'))).toContain('**Standard draft** · **0/71 locked**');
+
+    const empty = formatDiscordBrief(buildPreset('sandbox-bo5'));
+    expect(empty).toContain('· G1 (Bo5)');
+    expect(empty).toContain('BB1: C9 to ban');
+    expect(empty).toContain('> Bans: —');
+    expect(empty).toContain('C9 no picks · NWA no picks');
+
+    let decider = apex;
+    for (let gi = 2; gi < 5; gi++) decider = autoFill(setActive(decider, gi));
+    expect(pinchWatch(decider)).toEqual({ horizon: 'final', game: 5, alerts: [] });
+    expect(formatDiscordBrief(decider)).toContain('no bans left in the series');
+  });
+
+  it('defuses mentions and Markdown in imported names and fits one Discord message', () => {
+    expect(discordSafe('@everyone **GG**\n<@123> [x](y)')).toBe('@\u200beveryone \\*\\*GG\\*\\* <\u200b@\u200b123> \\[x\\](y)');
+    const apex = buildPreset('c9-vs-apx-bo5');
+    const rude: Series = { ...apex, title: `@here ${'x'.repeat(500)}`, away: { ...apex.away, name: '__A__'.repeat(100), tag: '@@@@@@@@@@@@' } };
+    const text = formatDiscordBrief(rude);
+    expect(text).not.toMatch(/@(here|everyone|@)/);
+    expect(text.length).toBeLessThan(DISCORD_LIMIT);
+    expect(formatDiscordBrief(applyScoutProfile(apex, importMatchData(SAMPLE_PRO_CSV).profile))).toContain('pools from imported Pro CSV · 12 games');
+    for (const p of PRESETS) expect(formatDiscordBrief(autoFill(p.build())).length).toBeLessThan(DISCORD_LIMIT);
+  });
+
+  it('carves true damage out of the AD / AP split without touching the desk split', () => {
+    expect(damageProfile([])).toBeNull();
+    expect(damageProfile(['orianna', 'varus'])).toEqual({ ad: 50, ap: 50, trueDmg: 0 });
+    // Fiora: AD with 30% true -> 63 / 7 / 30
+    expect(damageProfile(['fiora'])).toEqual({ ad: 63, ap: 7, trueDmg: 30 });
+    expect(damageSplit(['fiora'])).toMatchObject({ physical: 90, magic: 10 });
+    for (const c of CHAMPIONS) {
+      const d = damageProfile([c.id])!;
+      expect(d.ad + d.ap + d.trueDmg).toBe(100);
+      expect(c.trueShare).toBeGreaterThanOrEqual(0);
+      expect(c.trueShare).toBeLessThanOrEqual(0.5);
+    }
+  });
+
+  it('names the phase with the largest spike lead', () => {
+    const early = { early: 70, mid: 60, late: 50 };
+    const late = { early: 55, mid: 60, late: 72 };
+    expect(powerWindow(early, late)).toEqual({ phase: 'early', lead: 15 });
+    expect(powerWindow(late, early)).toEqual({ phase: 'late', lead: 22 });
+    expect(powerWindow(late, null)).toEqual({ phase: 'late', lead: null });
+    expect(powerWindow(early, early)).toBeNull();
+    expect(powerWindow(null, late)).toBeNull();
+  });
+});
+
+// ── 11. Fearless lock provenance ────────────────────────────────────────────
+
+describe('fearless lock provenance', () => {
+  const apex = buildPreset('c9-vs-apx-bo5');
+
+  it('says which game, side, team and mode created the lock', () => {
+    expect(lockProvenance(apex, 2, 'home', 'orianna')).toEqual({
+      champ: 'orianna',
+      game: 1,
+      by: 'home',
+      side: 'blue',
+      step: 'BP1',
+      role: 'MID',
+      player: 'C9 Mid',
+      label: 'Locked · Game 1 · Blue Side (Cloud9) · Hard Fearless',
+      effect: 'Neither team can pick it again this series',
+    });
+    expect(lockProvenance(apex, 2, 'home', 'aatrox')).toMatchObject({ label: 'Locked · Game 2 · Red Side (Cloud9) · Hard Fearless', step: 'RP5', role: 'TOP' });
+    expect(lockProvenance(apex, 2, 'home', 'kaisa')).toMatchObject({ label: 'Locked · Game 1 · Red Side (Apex Legion) · Hard Fearless', player: 'Kairo' });
+  });
+
+  it('follows the team in Soft mode and is null when nothing is locked', () => {
+    const soft = setMode(apex, 'soft');
+    expect(lockProvenance(soft, 2, 'away', 'orianna')).toBeNull();
+    expect(lockProvenance(soft, 2, 'home', 'orianna')).toMatchObject({
+      label: 'Locked · Game 1 · Blue Side (Cloud9) · Soft Fearless',
+      effect: 'C9 cannot pick it again this series',
+    });
+    expect(lockProvenance(setMode(apex, 'standard'), 2, 'home', 'orianna')).toBeNull();
+    expect(lockProvenance(apex, 0, 'home', 'orianna')).toBeNull();
+    expect(lockProvenance(apex, 2, 'home', 'leona')).toBeNull(); // only ever banned in G1: bans never lock
+  });
+});
+
+// ── 12. Data, engine purity & CSS hygiene ───────────────────────────────────
 
 describe('dataset and anti-AI-slop CSS hygiene', () => {
+  it('keeps the engine free of React and browser globals', () => {
+    const dir = fileURLToPath(new URL('.', import.meta.url));
+    const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    expect(files).toEqual(expect.arrayContaining(['brief.ts', 'draft.ts', 'macro.ts', 'turnClock.ts']));
+    for (const f of files) {
+      const src = readFileSync(`${dir}${f}`, 'utf8');
+      expect(src).not.toMatch(/from ['"]react|\b(window|document|navigator|localStorage|performance)\.|\bsetInterval\b|Date\.now|Math\.random/);
+    }
+  });
   it('ships 65+ champions with complete, consistent coaching metadata', () => {
     expect(CHAMPIONS.length).toBeGreaterThanOrEqual(65);
     const ids = new Set(CHAMPIONS.map((c) => c.id));

@@ -145,6 +145,22 @@ const COUNTER_PAIRS: [string, string][] = [
   ['neeko', 'jinx'], ['bard', 'aphelios'], ['nami', 'leona'], ['janna', 'rell'],
 ];
 
+/**
+ * Kits with a true-damage component. The share is a rough hand-authored
+ * coaching estimate, not a measured stat. Champions not listed are 0.
+ */
+const TRUE_DAMAGE: Record<string, number> = {
+  fiora: 0.3, // vitals
+  ahri: 0.2, // Q return
+  camille: 0.2, // empowered Q
+  gwen: 0.1, // Q centre
+  yone: 0.1, // E echo
+  smolder: 0.1, // stacked Q burn
+  corki: 0.1, // passive on attacks
+  syndra: 0.05, // upgraded W
+  ksante: 0.05, // All Out
+};
+
 function build(): Champion[] {
   const map = new Map<string, Champion>();
   for (const [id, name, roles, damage, tags, [early, mid, late], grubs, drake, tier, short] of ROWS) {
@@ -154,6 +170,7 @@ function build(): Champion[] {
       short: short ?? name,
       roles,
       damage,
+      trueShare: TRUE_DAMAGE[id] ?? 0,
       tags,
       spikes: { early, mid, late },
       grubs,

@@ -174,6 +174,41 @@ export function priorPick(series: Series, gi: number, champId: string): LockInfo
   return null;
 }
 
+export interface LockProvenance extends LockInfo {
+  champ: string;
+  /** Side the picking team was on in that game. */
+  side: Side;
+  /** Draft slot of the original pick, e.g. "BP1". */
+  step: string;
+  /** Role the champion ended that game in (after any flex swap). */
+  role: Role | null;
+  player: string | null;
+  /** "Locked · Game 1 · Blue Side (Cloud9) · Hard Fearless" */
+  label: string;
+  /** Who cannot pick it from here on. */
+  effect: string;
+}
+
+/** Where a Fearless lock on `champId` for `team` in game `gi` came from, or null if it is not locked. */
+export function lockProvenance(series: Series, gi: number, team: TeamKey, champId: string): LockProvenance | null {
+  const lock = fearlessLocks(series, gi, team).get(champId);
+  if (!lock) return null;
+  const game = series.games[lock.game - 1];
+  const side = sideOfTeam(game, lock.by);
+  const role = roleOf(game.roles[side], champId);
+  const soft = series.mode === 'soft';
+  return {
+    ...lock,
+    champ: champId,
+    side,
+    step: stepLabelOf(game, champId) ?? '',
+    role,
+    player: teamProfile(series, lock.by).roster.find((p) => p.role === role)?.handle ?? null,
+    label: `Locked · Game ${lock.game} · ${side === 'blue' ? 'Blue' : 'Red'} Side (${teamProfile(series, lock.by).name}) · ${soft ? 'Soft' : 'Hard'} Fearless`,
+    effect: soft ? `${teamProfile(series, lock.by).tag} cannot pick it again this series` : 'Neither team can pick it again this series',
+  };
+}
+
 export function isLockedFor(series: Series, gi: number, team: TeamKey, champId: string): boolean {
   return fearlessLocks(series, gi, team).has(champId);
 }

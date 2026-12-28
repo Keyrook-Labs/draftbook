@@ -44,6 +44,8 @@ export interface Champion {
   /** First entry is the primary role, the rest are flex roles. */
   roles: Role[];
   damage: DamageType;
+  /** Estimated share of damage dealt as true damage, 0-1. */
+  trueShare: number;
   tags: CompTag[];
   spikes: Spikes;
   /** Voidgrubs / Herald priority contribution, 0-100. */

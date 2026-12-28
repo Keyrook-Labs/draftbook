@@ -1,6 +1,8 @@
 import { ArrowLeftRight, FastForward, StepForward, Trophy } from 'lucide-react';
 import { DRAFT_SEQUENCE, currentStep, gamePicks, isComplete, seriesScore, sideOfTeam, teamOnSide } from '../engine/draft';
+import { turnKeyOf } from '../engine/turnClock';
 import type { Series, TeamKey } from '../engine/types';
+import { TurnClock } from './TurnClock';
 
 interface Props {
   series: Series;
@@ -108,6 +110,7 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onP
             </>
           )}
         </span>
+        <TurnClock turn={turnKeyOf(series)} />
         <span className="label">
           {series.mode === 'hard' ? 'Hard Fearless · both teams locked' : series.mode === 'soft' ? 'Soft Fearless · own picks locked' : 'Fearless off · standard draft'}
         </span>

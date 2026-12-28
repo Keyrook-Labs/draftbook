@@ -18,6 +18,9 @@ between games.
 
 - Runs the exact 20-step tournament draft (ban/pick phases 1 and 2) with undo, side swap, flex role swaps, and Bo3/Bo5 game tabs.
 - Enforces Hard Fearless, Soft Fearless or Standard rules. Locked champions are stamped `LOCKED G1` / `LOCKED G2` and cannot be drafted.
+- Shows where each lock came from on hover or focus (`Locked · Game 1 · Blue Side (Cloud9) · Hard Fearless`, plus draft slot, role and player).
+- Runs a 30-second pro turn clock under the draft timeline: it restarts on every pick or ban while running, turns amber under 10 seconds and shows `TIME` at zero.
+- **Copy Discord Brief** puts a one-message Markdown report on the clipboard: Fearless mode and `X/71` locked, picks and bans, the two thinnest opponent pools, AD / AP / True damage split and power-spike windows.
 - Tracks every player's comfort pool live and alerts when a role is down to two picks ("Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta").
 - Ranks the top five picks or bans for the slot on the clock, with a signed, itemised reason for every point. Clicking a recommendation locks it in.
 - **Step** and **Play out** buttons play the draft forward with the #1 recommendation (one slot, or the rest of the game in one click) through the same Fearless rules, and `Z` undoes one slot at a time. `?demo=mid` opens Game 3 mid-draft with every chart populated.
@@ -31,7 +34,7 @@ between games.
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 45 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts and series attrition.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 59 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts and series attrition.
 - **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
 - **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.

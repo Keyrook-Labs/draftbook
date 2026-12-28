@@ -1,8 +1,8 @@
 import { Search } from 'lucide-react';
-import { useLayoutEffect, useRef, useState, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { champ } from '../data/champions';
-import type { LockInfo } from '../engine/draft';
+import type { LockInfo, LockProvenance } from '../engine/draft';
 import type { CalloutLine, TacticalCallout } from '../engine/macro';
 import { ROLES, type Champion, type Role } from '../engine/types';
 import { ARCH, ArchMark, Emblem, RoleCrest, archVars, archetypeOf } from './Glyphs';
@@ -10,8 +10,8 @@ import { ARCH, ArchMark, Emblem, RoleCrest, archVars, archetypeOf } from './Glyp
 export interface TileInfo {
   c: Champion;
   state: 'open' | 'used' | 'locked';
-  /** Lock that disables the tile for the acting team. */
-  lock?: LockInfo;
+  /** Lock that disables the tile for the acting team, with where it came from. */
+  lock?: LockProvenance;
   /** Soft-mode lock that only applies to the other team. */
   softLock?: LockInfo;
   usedAs?: string;
@@ -43,7 +43,15 @@ export function ChampionPool(p: Props) {
   const [hover, setHover] = useState<Hover | null>(null);
   const show = (id: string, el: HTMLElement) => setHover({ id, rect: el.getBoundingClientRect() });
   const hide = (id: string) => setHover((h) => (h?.id === id ? null : h));
-  const live = hover && p.tiles.some((t) => t.c.id === hover.id && t.state === 'open') ? hover : null;
+  const hovered = hover ? p.tiles.find((t) => t.c.id === hover.id && t.state !== 'used') : undefined;
+  const live = hovered ? hover : null;
+  // Escape dismisses the floating card without moving the pointer or focus.
+  useEffect(() => {
+    if (!hover) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setHover(null);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hover]);
   return (
     <section className="pool" aria-label="Champion pool">
       <div className="pool-head">
@@ -79,14 +87,9 @@ export function ChampionPool(p: Props) {
         {p.tiles.length === 0 && <div className="grid-empty">No champion matches “{p.query}”.</div>}
         {p.tiles.map((t) => {
           const disabled = t.state !== 'open';
+          const used = t.state === 'used';
           const rank = p.ranks.get(t.c.id);
           const arch = archetypeOf(t.c);
-          // Open tiles get the tactical callout card instead of a native tooltip.
-          const title = t.lock
-            ? `${t.c.name} — Fearless-locked: picked by ${p.teamTag(t.lock.by)} in G${t.lock.game}`
-            : t.state === 'used'
-              ? `${t.c.name} — already used this game (${t.usedAs})`
-              : undefined;
           return (
             <button
               key={t.c.id}
@@ -95,18 +98,27 @@ export function ChampionPool(p: Props) {
               aria-disabled={disabled}
               className={`tile ${t.state} arch-${arch}${p.hl === t.c.id ? ' hl' : ''}`}
               style={archVars(arch)}
-              disabled={disabled}
-              title={title}
+              // Locked tiles stay focusable (aria-disabled only) so their provenance can be read.
+              disabled={used}
+              // Open and locked tiles show a floating card instead of a native tooltip.
+              title={used ? `${t.c.name} — already used this game (${t.usedAs})` : undefined}
+              aria-label={t.lock ? `${t.c.name} — ${t.lock.label}` : undefined}
               aria-describedby={live?.id === t.c.id ? 'tactical-callout' : undefined}
+              onMouseDown={t.lock ? (e) => e.preventDefault() : undefined}
               onMouseEnter={(e) => {
-                if (disabled) return;
-                p.setHl(t.c.id);
+                if (used) return;
+                if (!disabled) p.setHl(t.c.id);
                 show(t.c.id, e.currentTarget);
               }}
               onMouseLeave={() => hide(t.c.id)}
-              onFocus={(e) => !disabled && show(t.c.id, e.currentTarget)}
+              onFocus={(e) => {
+                if (used) return;
+                if (!disabled) p.setHl(t.c.id);
+                show(t.c.id, e.currentTarget);
+              }}
               onBlur={() => hide(t.c.id)}
               onClick={() => {
+                if (disabled) return;
                 setHover(null);
                 p.onLock(t.c.id);
               }}
@@ -126,7 +138,11 @@ export function ChampionPool(p: Props) {
           );
         })}
       </div>
-      {live && createPortal(<CalloutCard data={p.callout(live.id)} anchor={live.rect} teamTag={p.teamTag} />, document.body)}
+      {live &&
+        createPortal(
+          hovered?.lock ? <LockCard lock={hovered.lock} anchor={live.rect} teamTag={p.teamTag} /> : <CalloutCard data={p.callout(live.id)} anchor={live.rect} teamTag={p.teamTag} />,
+          document.body,
+        )}
     </section>
   );
 }
@@ -134,8 +150,8 @@ export function ChampionPool(p: Props) {
 const GAP = 6;
 const EDGE = 8;
 
-/** Floating hover card. Fixed-position and pointer-transparent, so it never moves layout; clamped inside the viewport. */
-function CalloutCard({ data, anchor, teamTag }: { data: TacticalCallout; anchor: DOMRect; teamTag: (k: 'home' | 'away') => string }) {
+/** Above the anchor if it fits, else below; always clamped inside the viewport. */
+function useFloating(anchor: DOMRect, content: unknown) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   useLayoutEffect(() => {
@@ -150,7 +166,35 @@ function CalloutCard({ data, anchor, teamTag }: { data: TacticalCallout; anchor:
     const below = anchor.bottom + GAP;
     const top = above >= EDGE ? above : Math.max(EDGE, Math.min(vh - h - EDGE, below));
     setPos({ left, top });
-  }, [anchor, data]);
+  }, [anchor, content]);
+  return { ref, style: { left: pos?.left ?? -9999, top: pos?.top ?? -9999 } };
+}
+
+/** Where a Fearless lock came from: game, side, team, draft slot and player. */
+function LockCard({ lock, anchor, teamTag }: { lock: LockProvenance; anchor: DOMRect; teamTag: (k: 'home' | 'away') => string }) {
+  const { ref, style } = useFloating(anchor, lock);
+  const c = champ(lock.champ);
+  return (
+    <div ref={ref} id="tactical-callout" role="tooltip" className="callout lockcard" style={style}>
+      <div className="co-head">
+        <Emblem id={c.id} size={26} />
+        <div className="co-id">
+          <div className="co-nm">{c.name}</div>
+          <div className="co-sub">{[lock.step, lock.role, lock.player ?? teamTag(lock.by)].filter(Boolean).join(' · ')}</div>
+        </div>
+        <span className="seal">
+          <LockGlyph />G{lock.game}
+        </span>
+      </div>
+      <div className="lk-line">{lock.label}</div>
+      <div className="lk-note">{lock.effect}</div>
+    </div>
+  );
+}
+
+/** Floating hover card. Fixed-position and pointer-transparent, so it never moves layout; clamped inside the viewport. */
+function CalloutCard({ data, anchor, teamTag }: { data: TacticalCallout; anchor: DOMRect; teamTag: (k: 'home' | 'away') => string }) {
+  const { ref, style } = useFloating(anchor, data);
   const c = champ(data.champ);
   const arch = archetypeOf(c);
   const verb = data.kind === 'ban' ? `Ban · vs ${data.role}` : data.kind === 'pick' ? `Pick · ${data.role}` : 'Draft locked';
@@ -160,7 +204,7 @@ function CalloutCard({ data, anchor, teamTag }: { data: TacticalCallout; anchor:
       id="tactical-callout"
       role="tooltip"
       className={`callout arch-${arch}`}
-      style={{ ...archVars(arch), left: pos?.left ?? -9999, top: pos?.top ?? -9999 }}
+      style={{ ...archVars(arch), ...style }}
     >
       <div className="co-head">
         <Emblem id={c.id} size={26} />

@@ -238,3 +238,37 @@ emptyBy      = active game number + alive + 1 (if within the series), assuming o
 
 The role shown as running dry first is the most severe, then fewest alive, with
 the opponent listed before Cloud9 on ties.
+
+## 9. Lock provenance, turn clock and Discord brief (v2.2)
+
+**Lock provenance** names the earliest earlier-game pick that creates the lock
+for the team (Hard: a pick by either team; Soft: that team's own pick): game
+number, the side and team that picked it, draft slot, final role and player.
+Bans never create a lock.
+
+**Turn clock**: 30 s per turn, shown as whole seconds rounded up. Ticks are
+clamped to 0–30 s. It is urgent when it shows fewer than 10 s and expired at 0.
+A new turn (pick, ban, undo or game switch) always starts at 30 s; a running
+clock keeps running and a paused one stays paused. A completed draft stops it.
+
+**Discord brief** (`src/engine/brief.ts`):
+
+- *Locked count*: champions Fearless-locked for the team in the game shown, out
+  of 71. Soft mode lists each team.
+- *Pinch-ban alerts*: the two thinnest opponent role pools, ordered by fewest
+  champions left, then higher best tier, then role order. While our side still
+  has a ban this game, that is the unfilled roles' open champions. After that,
+  it is every role's champions that survive Fearless into the next game.
+- *Damage split (AD / AP / True)*: same weights as §5. Each champion's true
+  share `t` is carved out of its physical and magic share:
+  `AD = Σ w·(1−t)·phys / Σ w`, `AP = Σ w·(1−t)·(1−phys) / Σ w`,
+  `True = Σ w·t / Σ w`, rounded by largest remainder so they total 100.
+  `t` is a rough hand-authored estimate: Fiora 0.3; Ahri, Camille 0.2; Gwen,
+  Yone, Smolder, Corki 0.1; Syndra, K'Sante 0.05; everyone else 0. The desk's
+  two-way damage bar and the recommendations do not use it.
+- *Power-spike window*: the phase with the side's largest lead in mean spike
+  score over the enemy (shown when the lead is at least 1 point). With no enemy
+  picks yet it is the side's peak phase.
+- Imported names are flattened to one line, length-capped, Markdown-escaped and
+  stripped of live `@` mentions.
+

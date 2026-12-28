@@ -6,9 +6,11 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 
 - `src/engine/` is pure and deterministic. Every command takes a `Series` and returns a new one; never mutate input. Illegal moves throw `DraftError` (draft) or `ImportError` (importer).
   - `types.ts`: plain serialisable domain types. A whole series must round-trip through JSON.
-  - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules).
+  - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks and lock provenance, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules).
   - `macro.ts`: damage split, spikes, objective radar, cohesion, pool status, pinch bans, recommendations, Step/Play out, `tacticalCallout` (pool hover card) and `seriesAttrition` (Bo5 lockout matrix).
   - `importer.ts`: Pro CSV and GRID-style JSON → opponent `TeamProfile`.
+  - `brief.ts`: Discord Markdown series brief. Keep it under 2,000 characters and pass imported text through `discordSafe`.
+  - `turnClock.ts`: 30-second turn clock. No timers or `Date.now` here; the UI passes elapsed time to `tickClock`.
 - `src/data/`: 71 hand-authored champions and synthetic presets. Never present synthetic data as GRID or official match data.
 - `src/components/`, `src/App.tsx`: render engine views only. UI state changes go through `run(fn)` in `state.ts` so engine errors become toasts.
 - `src/styles/app.css`: broadcast desk theme. The desk must fit 1280×800 with no scrolling.
