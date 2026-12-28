@@ -1,0 +1,479 @@
+import { CHAMPION_MAP, champ, isChampion } from '../data/champions';
+import {
+  ROLES,
+  type Branch,
+  type DraftStep,
+  type FearlessMode,
+  type GameDraft,
+  type Role,
+  type RoleMap,
+  type Series,
+  type Side,
+  type TeamKey,
+  type TeamProfile,
+} from './types';
+
+/**
+ * DRAFTBOOK draft engine. Pure, deterministic and immutable: every operation
+ * returns a new Series and never mutates its input.
+ */
+
+export class DraftError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DraftError';
+  }
+}
+
+// ── Tournament sequence ─────────────────────────────────────────────────────
+
+const RAW_SEQUENCE: [Side, 'ban' | 'pick', string][] = [
+  ['blue', 'ban', 'BB1'], ['red', 'ban', 'RB1'], ['blue', 'ban', 'BB2'],
+  ['red', 'ban', 'RB2'], ['blue', 'ban', 'BB3'], ['red', 'ban', 'RB3'],
+  ['blue', 'pick', 'BP1'], ['red', 'pick', 'RP1'], ['red', 'pick', 'RP2'],
+  ['blue', 'pick', 'BP2'], ['blue', 'pick', 'BP3'], ['red', 'pick', 'RP3'],
+  ['red', 'ban', 'RB4'], ['blue', 'ban', 'BB4'], ['red', 'ban', 'RB5'], ['blue', 'ban', 'BB5'],
+  ['red', 'pick', 'RP4'], ['blue', 'pick', 'BP4'], ['blue', 'pick', 'BP5'], ['red', 'pick', 'RP5'],
+];
+
+function phaseOf(i: number): DraftStep['phase'] {
+  if (i < 6) return 'Ban Phase 1';
+  if (i < 12) return 'Pick Phase 1';
+  if (i < 16) return 'Ban Phase 2';
+  return 'Pick Phase 2';
+}
+
+export const DRAFT_SEQUENCE: readonly DraftStep[] = RAW_SEQUENCE.map(([side, kind, label], index) => ({
+  index,
+  side,
+  kind,
+  label,
+  phase: phaseOf(index),
+}));
+
+export const DRAFT_LENGTH = DRAFT_SEQUENCE.length; // 20
+
+export function currentStep(game: GameDraft): DraftStep | null {
+  return DRAFT_SEQUENCE[game.actions.length] ?? null;
+}
+
+export function isComplete(game: GameDraft): boolean {
+  return game.actions.length >= DRAFT_LENGTH;
+}
+
+// ── Teams & sides ───────────────────────────────────────────────────────────
+
+export const other = (t: TeamKey): TeamKey => (t === 'home' ? 'away' : 'home');
+export const otherSide = (s: Side): Side => (s === 'blue' ? 'red' : 'blue');
+
+export function teamOnSide(game: GameDraft, side: Side): TeamKey {
+  return side === 'blue' ? game.blueTeam : other(game.blueTeam);
+}
+
+export function sideOfTeam(game: GameDraft, team: TeamKey): Side {
+  return game.blueTeam === team ? 'blue' : 'red';
+}
+
+export function teamProfile(series: Series, team: TeamKey): TeamProfile {
+  return team === 'home' ? series.home : series.away;
+}
+
+export function activeGame(series: Series): GameDraft {
+  return series.games[series.active];
+}
+
+/** Team that is on the clock in the active game (null when the draft is complete). */
+export function actingTeam(series: Series): TeamKey | null {
+  const g = activeGame(series);
+  const s = currentStep(g);
+  return s ? teamOnSide(g, s.side) : null;
+}
+
+// ── Game helpers ────────────────────────────────────────────────────────────
+
+export function emptyGame(n: number, blueTeam: TeamKey): GameDraft {
+  return { n, blueTeam, actions: [], roles: { blue: {}, red: {} }, winner: null };
+}
+
+export interface SidePicks {
+  blue: string[];
+  red: string[];
+}
+
+export function gamePicks(game: GameDraft): SidePicks {
+  const out: SidePicks = { blue: [], red: [] };
+  game.actions.forEach((id, i) => {
+    const s = DRAFT_SEQUENCE[i];
+    if (s.kind === 'pick') out[s.side].push(id);
+  });
+  return out;
+}
+
+export function gameBans(game: GameDraft): SidePicks {
+  const out: SidePicks = { blue: [], red: [] };
+  game.actions.forEach((id, i) => {
+    const s = DRAFT_SEQUENCE[i];
+    if (s.kind === 'ban') out[s.side].push(id);
+  });
+  return out;
+}
+
+export function picksByTeam(game: GameDraft, team: TeamKey): string[] {
+  return gamePicks(game)[sideOfTeam(game, team)];
+}
+
+export function usedInGame(game: GameDraft): Set<string> {
+  return new Set(game.actions);
+}
+
+/** Draft step label at which a champion was taken in this game (e.g. "BP2"). */
+export function stepLabelOf(game: GameDraft, champId: string): string | null {
+  const i = game.actions.indexOf(champId);
+  return i >= 0 ? DRAFT_SEQUENCE[i].label : null;
+}
+
+// ── Fearless lockouts ───────────────────────────────────────────────────────
+
+export interface LockInfo {
+  /** Game number (1-based) in which the champion was first picked. */
+  game: number;
+  /** Team that picked it. */
+  by: TeamKey;
+}
+
+/**
+ * Champions locked for `team` in game index `gi` (0-based) under the series mode.
+ *  - hard: every champion picked by either team in an earlier game
+ *  - soft: only champions `team` itself picked in an earlier game
+ *  - standard: nothing is locked
+ */
+export function fearlessLocks(series: Series, gi: number, team: TeamKey): Map<string, LockInfo> {
+  const out = new Map<string, LockInfo>();
+  if (series.mode === 'standard') return out;
+  for (let k = 0; k < gi && k < series.games.length; k++) {
+    const g = series.games[k];
+    const picks = gamePicks(g);
+    for (const side of ['blue', 'red'] as const) {
+      const by = teamOnSide(g, side);
+      if (series.mode === 'soft' && by !== team) continue;
+      for (const id of picks[side]) if (!out.has(id)) out.set(id, { game: g.n, by });
+    }
+  }
+  return out;
+}
+
+/** Earliest earlier-game pick of a champion regardless of mode (for badges). */
+export function priorPick(series: Series, gi: number, champId: string): LockInfo | null {
+  for (let k = 0; k < gi && k < series.games.length; k++) {
+    const g = series.games[k];
+    const picks = gamePicks(g);
+    for (const side of ['blue', 'red'] as const) {
+      if (picks[side].includes(champId)) return { game: g.n, by: teamOnSide(g, side) };
+    }
+  }
+  return null;
+}
+
+export function isLockedFor(series: Series, gi: number, team: TeamKey, champId: string): boolean {
+  return fearlessLocks(series, gi, team).has(champId);
+}
+
+/** Can `team` still pick this champion in game `gi` (ignoring the current game's own usage)? */
+export function pickableBy(series: Series, gi: number, team: TeamKey, champId: string): boolean {
+  return !isLockedFor(series, gi, team, champId);
+}
+
+// ── Validation ──────────────────────────────────────────────────────────────
+
+export interface ActCheck {
+  ok: boolean;
+  reason?: string;
+}
+
+export function canAct(series: Series, champId: string): ActCheck {
+  if (!isChampion(champId)) return { ok: false, reason: `Unknown champion "${champId}"` };
+  const g = activeGame(series);
+  const step = currentStep(g);
+  if (!step) return { ok: false, reason: `Game ${g.n} draft is complete` };
+  if (g.actions.includes(champId)) return { ok: false, reason: `${champ(champId).name} already used in Game ${g.n}` };
+  const actor = teamOnSide(g, step.side);
+  if (step.kind === 'pick') {
+    const lock = fearlessLocks(series, series.active, actor).get(champId);
+    if (lock) return { ok: false, reason: `${champ(champId).name} is Fearless-locked (picked in G${lock.game})` };
+  } else {
+    const opp = other(actor);
+    if (isLockedFor(series, series.active, opp, champId)) {
+      return { ok: false, reason: `${champ(champId).name} is already Fearless-locked for the opponent` };
+    }
+  }
+  return { ok: true };
+}
+
+// ── Role assignment ─────────────────────────────────────────────────────────
+
+export function autoRole(map: RoleMap, champId: string): Role {
+  const c = champ(champId);
+  for (const r of c.roles) if (!map[r]) return r;
+  for (const r of ROLES) if (!map[r]) return r;
+  throw new DraftError('No open role left on this side');
+}
+
+export function roleOf(map: RoleMap, champId: string): Role | null {
+  for (const r of ROLES) if (map[r] === champId) return r;
+  return null;
+}
+
+// ── Immutable update helpers ────────────────────────────────────────────────
+
+function cloneGame(g: GameDraft): GameDraft {
+  return {
+    ...g,
+    actions: [...g.actions],
+    roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
+  };
+}
+
+function withGame(series: Series, gi: number, fn: (g: GameDraft) => GameDraft): Series {
+  const games = series.games.map((g, i) => (i === gi ? fn(cloneGame(g)) : g));
+  return { ...series, games };
+}
+
+// ── Commands ────────────────────────────────────────────────────────────────
+
+/** Lock a champion into the active slot (ban or pick). Throws DraftError if illegal. */
+export function act(series: Series, champId: string): Series {
+  const check = canAct(series, champId);
+  if (!check.ok) throw new DraftError(check.reason ?? 'Illegal action');
+  return withGame(series, series.active, (g) => {
+    const step = DRAFT_SEQUENCE[g.actions.length];
+    g.actions.push(champId);
+    if (step.kind === 'pick') g.roles[step.side][autoRole(g.roles[step.side], champId)] = champId;
+    return g;
+  });
+}
+
+/** Step back one draft action in the active game. */
+export function undo(series: Series): Series {
+  const g0 = activeGame(series);
+  if (g0.actions.length === 0) return series;
+  return withGame(series, series.active, (g) => {
+    const idx = g.actions.length - 1;
+    const step = DRAFT_SEQUENCE[idx];
+    const id = g.actions.pop() as string;
+    if (step.kind === 'pick') {
+      const r = roleOf(g.roles[step.side], id);
+      if (r) delete g.roles[step.side][r];
+    }
+    g.winner = null;
+    return g;
+  });
+}
+
+/** Swap which team plays Blue side in the active game. Only legal before the first action. */
+export function swapSides(series: Series): Series {
+  const g0 = activeGame(series);
+  if (g0.actions.length > 0) throw new DraftError('Side swap is only allowed before the first ban');
+  return withGame(series, series.active, (g) => ({ ...g, blueTeam: other(g.blueTeam) }));
+}
+
+/** Swap the champions assigned to two roles on one side (flex role assignment). */
+export function swapRoles(series: Series, side: Side, a: Role, b: Role, gi = series.active): Series {
+  if (a === b) return series;
+  return withGame(series, gi, (g) => {
+    const m = g.roles[side];
+    const ca = m[a];
+    const cb = m[b];
+    if (cb) m[a] = cb; else delete m[a];
+    if (ca) m[b] = ca; else delete m[b];
+    return g;
+  });
+}
+
+export function setMode(series: Series, mode: FearlessMode): Series {
+  return { ...series, mode };
+}
+
+export function setFormat(series: Series, format: 3 | 5): Series {
+  if (format === series.format) return series;
+  let games = series.games;
+  if (format === 5) {
+    games = [...games];
+    while (games.length < 5) {
+      const prev = games[games.length - 1];
+      games.push(emptyGame(games.length + 1, other(prev.blueTeam)));
+    }
+  } else {
+    games = games.slice(0, 3);
+  }
+  return { ...series, format, games, active: Math.min(series.active, format - 1) };
+}
+
+export function setActive(series: Series, gi: number): Series {
+  if (gi < 0 || gi >= series.games.length) throw new DraftError(`No game ${gi + 1} in this series`);
+  return { ...series, active: gi };
+}
+
+export function setWinner(series: Series, gi: number, winner: TeamKey | null): Series {
+  const g = series.games[gi];
+  if (winner && !isComplete(g)) throw new DraftError('Finish the draft before recording a result');
+  return withGame(series, gi, (x) => ({ ...x, winner }));
+}
+
+export function seriesScore(series: Series): Record<TeamKey, number> {
+  const s = { home: 0, away: 0 };
+  for (const g of series.games) if (g.winner) s[g.winner]++;
+  return s;
+}
+
+export function winsNeeded(series: Series): number {
+  return Math.ceil(series.format / 2);
+}
+
+// ── Branches ("what-if" snapshots) ──────────────────────────────────────────
+
+export const MAX_BRANCHES = 4;
+
+export function saveBranch(series: Series, label: string): Series {
+  if (series.branches.length >= MAX_BRANCHES) throw new DraftError(`Up to ${MAX_BRANCHES} branches can be saved`);
+  const g = activeGame(series);
+  const next = series.branches.reduce((m, b) => Math.max(m, Number(b.id.replace(/\D/g, '')) || 0), 0) + 1;
+  const branch: Branch = {
+    id: `br-${next}`,
+    label: label.trim() || `Branch ${String.fromCharCode(64 + next)}`,
+    game: g.n,
+    blueTeam: g.blueTeam,
+    actions: [...g.actions],
+    roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
+  };
+  return { ...series, branches: [...series.branches, branch] };
+}
+
+/** Load a branch into its game and make that game active. */
+export function loadBranch(series: Series, id: string): Series {
+  const b = series.branches.find((x) => x.id === id);
+  if (!b) throw new DraftError(`Unknown branch ${id}`);
+  const gi = series.games.findIndex((g) => g.n === b.game);
+  if (gi < 0) throw new DraftError(`Branch targets Game ${b.game}, which is not in this series`);
+  const s = withGame(series, gi, (g) => ({
+    ...g,
+    blueTeam: b.blueTeam,
+    actions: [...b.actions],
+    roles: { blue: { ...b.roles.blue }, red: { ...b.roles.red } },
+    winner: null,
+  }));
+  return { ...s, active: gi };
+}
+
+export function deleteBranch(series: Series, id: string): Series {
+  return { ...series, branches: series.branches.filter((b) => b.id !== id) };
+}
+
+// ── Construction ────────────────────────────────────────────────────────────
+
+export interface SeriesInit {
+  id: string;
+  title: string;
+  subtitle?: string;
+  format: 3 | 5;
+  mode?: FearlessMode;
+  home: TeamProfile;
+  away: TeamProfile;
+  /** Which team is Blue in Game 1. Later games alternate by default. */
+  firstBlue?: TeamKey;
+  notes?: string;
+}
+
+export function createSeries(init: SeriesInit): Series {
+  const first = init.firstBlue ?? 'home';
+  const games: GameDraft[] = [];
+  for (let i = 0; i < init.format; i++) games.push(emptyGame(i + 1, i % 2 === 0 ? first : other(first)));
+  return {
+    version: 1,
+    id: init.id,
+    title: init.title,
+    subtitle: init.subtitle ?? '',
+    format: init.format,
+    mode: init.mode ?? 'hard',
+    home: init.home,
+    away: init.away,
+    games,
+    active: 0,
+    branches: [],
+    notes: init.notes ?? '',
+  };
+}
+
+/** Replay a list of actions into game `gi` through the rules engine. */
+export function playGame(series: Series, gi: number, actions: string[], winner: TeamKey | null = null): Series {
+  let s = setActive(series, gi);
+  s = withGame(s, gi, (g) => ({ ...g, actions: [], roles: { blue: {}, red: {} }, winner: null }));
+  for (const a of actions) s = act(s, a);
+  if (winner) s = setWinner(s, gi, winner);
+  return s;
+}
+
+// ── JSON round-trip ─────────────────────────────────────────────────────────
+
+export function toJSON(series: Series): string {
+  return JSON.stringify(series, null, 2);
+}
+
+function assert(cond: unknown, msg: string): asserts cond {
+  if (!cond) throw new DraftError(`Invalid series JSON: ${msg}`);
+}
+
+function validRoleMap(m: unknown): m is RoleMap {
+  if (!m || typeof m !== 'object') return false;
+  return Object.entries(m as Record<string, unknown>).every(
+    ([k, v]) => (ROLES as readonly string[]).includes(k) && isChampion(v),
+  );
+}
+
+/**
+ * Parse and fully validate a series. Every game is replayed through the rules
+ * engine so an imported file can never smuggle an illegal Fearless state.
+ */
+export function fromJSON(text: string): Series {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new DraftError('Invalid series JSON: not parseable');
+  }
+  const s = raw as Series;
+  assert(s && typeof s === 'object', 'root must be an object');
+  assert(s.version === 1, 'unsupported version');
+  assert(s.format === 3 || s.format === 5, 'format must be 3 or 5');
+  assert(['hard', 'soft', 'standard'].includes(s.mode), 'bad mode');
+  assert(Array.isArray(s.games) && s.games.length === s.format, 'games must match format');
+  assert(s.home?.key === 'home' && s.away?.key === 'away', 'team profiles missing');
+  assert(Number.isInteger(s.active) && s.active >= 0 && s.active < s.games.length, 'bad active game');
+  assert(Array.isArray(s.branches) && s.branches.length <= MAX_BRANCHES, 'bad branches');
+
+  let rebuilt: Series = { ...s, games: s.games.map((g, i) => emptyGame(i + 1, g.blueTeam === 'away' ? 'away' : 'home')) };
+  s.games.forEach((g, i) => {
+    assert(Array.isArray(g.actions) && g.actions.length <= DRAFT_LENGTH, `game ${i + 1} actions`);
+    g.actions.forEach((a) => assert(isChampion(a), `unknown champion "${String(a)}"`));
+    try {
+      rebuilt = playGame(rebuilt, i, g.actions);
+    } catch (e) {
+      throw new DraftError(`Invalid series JSON: game ${i + 1}: ${(e as Error).message}`);
+    }
+    assert(validRoleMap(g.roles?.blue) && validRoleMap(g.roles?.red), `game ${i + 1} roles`);
+    const picks = gamePicks(rebuilt.games[i]);
+    for (const side of ['blue', 'red'] as const) {
+      const assigned = Object.values(g.roles[side]).sort();
+      assert(JSON.stringify(assigned) === JSON.stringify([...picks[side]].sort()), `game ${i + 1} ${side} roles mismatch`);
+    }
+    rebuilt = withGame(rebuilt, i, (x) => ({
+      ...x,
+      roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
+      winner: g.winner === 'home' || g.winner === 'away' ? g.winner : null,
+    }));
+  });
+  s.branches.forEach((b) => {
+    assert(typeof b.id === 'string' && typeof b.label === 'string', 'branch id/label');
+    assert(b.actions.every((a) => CHAMPION_MAP.has(a)), 'branch champion');
+  });
+  return { ...rebuilt, active: s.active };
+}

@@ -1,0 +1,101 @@
+import { ArrowLeftRight, Trophy } from 'lucide-react';
+import { DRAFT_SEQUENCE, currentStep, gamePicks, isComplete, seriesScore, sideOfTeam, teamOnSide } from '../engine/draft';
+import type { Series, TeamKey } from '../engine/types';
+
+interface Props {
+  series: Series;
+  onSelect: (gi: number) => void;
+  onSwapSides: () => void;
+  onWinner: (team: TeamKey | null) => void;
+}
+
+export function SeriesBar({ series, onSelect, onSwapSides, onWinner }: Props) {
+  const g = series.games[series.active];
+  const step = currentStep(g);
+  const score = seriesScore(series);
+  const actor = step ? teamOnSide(g, step.side) : null;
+  const actorName = actor ? (actor === 'home' ? series.home : series.away).name : null;
+  const complete = isComplete(g);
+
+  return (
+    <div className="seriesbar">
+      <div className="sb-top" role="tablist" aria-label="Series games">
+        {series.games.map((x, i) => {
+          const home = sideOfTeam(x, 'home');
+          const n = gamePicks(x).blue.length + gamePicks(x).red.length;
+          let res = <span className="muted">—</span>;
+          if (x.winner) res = <span className={x.winner === 'home' ? 'w' : 'l'}>{x.winner === 'home' ? 'W' : 'L'}</span>;
+          else if (x.actions.length > 0 && !isComplete(x)) res = <span className="live">LIVE</span>;
+          else if (isComplete(x)) res = <span className="muted">DONE</span>;
+          return (
+            <button key={x.n} className="gtab" role="tab" aria-selected={i === series.active} onClick={() => onSelect(i)} title={`Game ${x.n}`}>
+              <span className="g">G{x.n}</span>
+              <span className="s">
+                {series.home.tag} <span className={home === 'blue' ? 'c-blue' : 'c-red'}>{home === 'blue' ? 'BLUE' : 'RED'}</span>
+              </span>
+              <span className="s mono">
+                {res} · {n}/10
+              </span>
+            </button>
+          );
+        })}
+        <div className="sb-score disp" aria-label="Series score">
+          {series.home.tag} <span className="mono">{score.home}–{score.away}</span> {series.away.tag}
+        </div>
+        <div className="sb-actions">
+          {complete && !g.winner && (
+            <>
+              <span className="label">Result</span>
+              <button className="tbtn" onClick={() => onWinner('home')}>
+                <Trophy size={12} /> {series.home.tag}
+              </button>
+              <button className="tbtn" onClick={() => onWinner('away')}>
+                <Trophy size={12} /> {series.away.tag}
+              </button>
+            </>
+          )}
+          {g.winner && (
+            <button className="tbtn" onClick={() => onWinner(null)} title="Clear result">
+              Clear result
+            </button>
+          )}
+          {!complete && (
+            <button className="tbtn" onClick={onSwapSides} disabled={g.actions.length > 0} title={g.actions.length > 0 ? 'Side swap is only available before the first ban' : 'Swap Blue/Red for this game'}>
+              <ArrowLeftRight size={12} /> Swap sides
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="timeline" aria-label="Draft order">
+        {DRAFT_SEQUENCE.map((s) => {
+          const done = s.index < g.actions.length;
+          const now = step?.index === s.index;
+          return (
+            <div
+              key={s.label}
+              className={`tl ${s.side}${done ? ' done' : ''}${now ? ' now' : ''}${s.kind === 'pick' ? ' pick' : ''}`}
+              title={`${s.label} · ${s.phase}${done ? ` · ${g.actions[s.index]}` : ''}`}
+            >
+              {s.label}
+            </div>
+          );
+        })}
+      </div>
+      <div className="phase-row">
+        <span className="now-step mono">
+          {step ? (
+            <>
+              NOW <span className={step.side === 'blue' ? 'c-blue' : 'c-red'}>{step.label}</span> · {actorName} {step.kind} · {step.phase}
+            </>
+          ) : (
+            <>GAME {g.n} DRAFT LOCKED · 20/20</>
+          )}
+        </span>
+        <span className="label">
+          Fearless {series.mode === 'hard' ? 'hard · both teams locked' : series.mode === 'soft' ? 'soft · own picks locked' : 'off · standard draft'}
+        </span>
+      </div>
+    </div>
+  );
+}

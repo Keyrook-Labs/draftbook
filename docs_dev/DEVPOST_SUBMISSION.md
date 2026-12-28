@@ -1,0 +1,73 @@
+# Devpost submission: DRAFTBOOK
+
+**Category:** 2 (League of Legends): Macro Scouting & Fearless Draft Management System
+
+**Tagline:** A broadcast-grade Fearless draft desk that tracks every lockout, shows which opponent pools are running dry, and explains every pick and ban it recommends.
+
+## Inspiration
+
+Fearless Draft changed series prep. Under Hard Fearless, a champion picked in
+Game 1 is gone for both teams for the rest of the series, so the draft for
+Game 3 depends on everything that happened in Games 1 and 2. Most staffs still
+track this in spreadsheets. Those sheets don't enforce the rules, can't tell you
+which opponent pool is close to empty, and fall apart once games are played on
+alternating sides. We wanted the tool a Cloud9 analyst would actually keep open
+between games.
+
+## What it does
+
+- Runs the exact 20-step tournament draft (ban/pick phases 1 and 2) with undo, side swap, flex role swaps, and Bo3/Bo5 game tabs.
+- Enforces Hard Fearless, Soft Fearless or Standard rules. Locked champions are stamped `LOCKED G1` / `LOCKED G2` and cannot be drafted.
+- Tracks every player's comfort pool live and alerts when a role is down to two picks ("Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta").
+- Ranks the top five picks or bans for the slot on the clock, with a signed, itemised reason for every point. Clicking a recommendation locks it in.
+- Evaluates both comps on damage split, power-spike curve, an objective radar (Grubs, 2-Drake, Atakhan/Baron siege, side-lane 1-3-1), cohesion, and a composite draft edge.
+- Includes an opponent scouting dossier: comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets.
+- Saves up to four what-if branches per series and switches between them instantly.
+- Exports a printable A4 stage sheet and a JSON file for sharing prep across the staff.
+
+## How we built it
+
+- **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 32 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, undo, side swap, flex swap, damage and spike math, pinch-ban ranking, branches and JSON round-trip.
+- **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
+- **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
+- **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.
+
+## Challenges
+
+- **Attribution under side swaps.** Locks have to follow the team, not the side, or Soft Fearless breaks as soon as teams switch sides between games. The engine records which team made each pick, and a test covers it.
+- **Recommendations coaches can audit.** We dropped opaque scoring in favour of additive reasons. A coach can disagree with a specific line ("−6 Burns scarce G4 MID comfort") instead of having to distrust the whole output.
+- **Density at 1280×800.** Fitting 71 champions, two full draft columns, a series bar and a three-panel workbench with no scrolling took careful use of hairline rules and condensed type.
+
+## Accomplishments
+
+- Opening the app drops you into a live Game 3 Bo5 state with 20 champions locked and a real pinch-ban decision to make.
+- Each recommendation explains itself, and each formula is documented and tested.
+- Typecheck, tests, production build and GitHub Pages build all pass.
+
+## What we learned
+
+Fearless turns drafting into a resource problem across the whole series. Comfort
+picks are a budget, and every pick spends some of it. A good tool should show
+that budget directly.
+
+## What's next
+
+- Import real scrim logs and official match data through GRID's API (with proper authorisation) to populate pools and macro DNA automatically.
+- Multi-seat sync so the head coach and analysts can co-edit branches.
+- A patch-diff mode that flags pool entries affected by balance changes.
+
+## Data & compliance note
+
+The presets are **curated synthetic scrim scenarios**. Opponent teams, player
+handles, pools, win rates and tendencies are fictional, and Cloud9 slots are
+labelled by role only. No GRID or official player statistics are included or
+claimed.
+
+## Try it
+
+```bash
+npm install && npm run dev
+```
+
+Or open the static GitHub Pages bundle in `docs/`.

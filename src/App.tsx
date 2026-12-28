@@ -1,0 +1,324 @@
+import { Braces, Printer, Undo2 } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ChampionPool, type TileInfo } from './components/ChampionPool';
+import { SeriesBar } from './components/SeriesBar';
+import { SideColumn } from './components/SideColumn';
+import { Sheet } from './components/Sheet';
+import { JsonModal } from './components/JsonModal';
+import { Workbench, type BenchTab } from './components/Workbench';
+import { CHAMPIONS } from './data/champions';
+import { PRESETS, SYNTHETIC_NOTICE } from './data/presets';
+import {
+  act,
+  autoRole,
+  canAct,
+  currentStep,
+  deleteBranch,
+  fearlessLocks,
+  loadBranch,
+  other,
+  priorPick,
+  saveBranch,
+  setActive,
+  setFormat,
+  setMode,
+  setWinner,
+  stepLabelOf,
+  swapRoles,
+  swapSides,
+  teamOnSide,
+  undo,
+} from './engine/draft';
+import { depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend } from './engine/macro';
+import { ROLES, type FearlessMode, type Role, type Side } from './engine/types';
+import { useSeries } from './state';
+
+const GRID_COLS = 15;
+
+function useRoute() {
+  const [hash, setHash] = useState(() => window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return hash.startsWith('#/sheet') ? 'sheet' : 'desk';
+}
+
+export default function App() {
+  const route = useRoute();
+  const store = useSeries();
+  if (route === 'sheet') return <Sheet series={store.series} />;
+  return <Desk store={store} />;
+}
+
+function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
+  const { series, run, preset, loadPreset, toast, setSeries, flash } = store;
+  const [query, setQuery] = useState('');
+  const [role, setRole] = useState<Role | null>(null);
+  const [hlRaw, setHl] = useState<string | null>(null);
+  const [tab, setTab] = useState<BenchTab>('coach');
+  const [swapSel, setSwapSel] = useState<{ side: Side; role: Role } | null>(null);
+  const [jsonOpen, setJsonOpen] = useState(false);
+  const searchRef = useRef<HTMLInputElement | null>(null);
+
+  const g = series.games[series.active];
+  const step = currentStep(g);
+  const actor = step ? teamOnSide(g, step.side) : 'home';
+  const tagOf = useCallback((k: 'home' | 'away') => (k === 'home' ? series.home.tag : series.away.tag), [series.home.tag, series.away.tag]);
+
+  // ── Derived engine views ──
+  const recs = useMemo(() => recommend(series, 5), [series]);
+  const ev = useMemo(() => evaluate(series), [series]);
+  const alerts = useMemo(() => depletionAlerts(series), [series]);
+  const homePools = useMemo(() => poolStatus(series, 'home'), [series]);
+  const awayPools = useMemo(() => poolStatus(series, 'away'), [series]);
+  const pinch = useMemo(() => pinchBanTargets(series, 'away', 6), [series]);
+  const ranks = useMemo(() => new Map(recs.map((r, i) => [r.champ, i + 1])), [recs]);
+
+  const tiles: TileInfo[] = useMemo(() => {
+    const relevant = step?.kind === 'ban' ? other(actor) : actor;
+    const locks = fearlessLocks(series, series.active, relevant);
+    const q = query.trim().toLowerCase().replace(/[^a-z]/g, '');
+    return CHAMPIONS.filter((c) => (!role || c.roles.includes(role)) && (!q || c.name.toLowerCase().replace(/[^a-z]/g, '').includes(q)))
+      .slice()
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c): TileInfo => {
+        const lock = locks.get(c.id);
+        if (g.actions.includes(c.id)) return { c, state: 'used', usedAs: stepLabelOf(g, c.id) ?? '' };
+        if (lock) return { c, state: 'locked', lock };
+        const pp = series.mode === 'soft' ? priorPick(series, series.active, c.id) : null;
+        return { c, state: step ? 'open' : 'used', softLock: pp ?? undefined, usedAs: step ? undefined : '—' };
+      });
+  }, [series, g, step, actor, query, role]);
+
+  const actionable = useMemo(() => tiles.filter((t) => t.state === 'open').map((t) => t.c.id), [tiles]);
+  const hl = hlRaw && actionable.includes(hlRaw) ? hlRaw : (actionable[0] ?? null);
+  const lockedCount = useMemo(() => fearlessLocks(series, series.active, actor).size, [series, actor]);
+  const openCount = useMemo(() => CHAMPIONS.filter((c) => canAct(series, c.id).ok).length, [series]);
+
+  const ghost = useMemo(() => {
+    if (!step || step.kind !== 'pick' || !hl) return null;
+    try {
+      return { side: step.side, role: autoRole(g.roles[step.side], hl), id: hl };
+    } catch {
+      return null;
+    }
+  }, [step, hl, g]);
+
+  // ── Commands ──
+  const lock = useCallback(
+    (id: string) => {
+      const ok = run((s) => act(s, id));
+      if (ok) {
+        setQuery('');
+        setHl(null);
+      }
+    },
+    [run],
+  );
+
+  const onSwapPick = (side: Side) => (r: Role) => {
+    if (!swapSel || swapSel.side !== side) return setSwapSel({ side, role: r });
+    if (swapSel.role === r) return setSwapSel(null);
+    run((s) => swapRoles(s, side, swapSel.role, r), `Flex swap: ${side} ${swapSel.role} ↔ ${r}`);
+    setSwapSel(null);
+  };
+
+  // ── Keyboard-first controls ──
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const inSearch = t === searchRef.current;
+      const typing = !inSearch && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
+      if (jsonOpen) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        searchRef.current?.focus();
+        searchRef.current?.select();
+        return;
+      }
+      if (typing) return;
+      if (e.key === 'Enter') {
+        if (hl) {
+          e.preventDefault();
+          lock(hl);
+        }
+        return;
+      }
+      if (e.key === 'Escape') {
+        setQuery('');
+        setSwapSel(null);
+        searchRef.current?.blur();
+        return;
+      }
+      if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!actionable.length) return;
+        e.preventDefault();
+        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+          const i = Math.max(0, actionable.indexOf(hl ?? ''));
+          const d = e.key === 'ArrowRight' ? 1 : -1;
+          setHl(actionable[(i + d + actionable.length) % actionable.length]);
+        } else {
+          // Move a full grid row, then settle on the nearest draftable tile.
+          const ids = tiles.map((x) => x.c.id);
+          const cur = Math.max(0, ids.indexOf(hl ?? ''));
+          const dir = e.key === 'ArrowDown' ? 1 : -1;
+          let j = cur + dir * GRID_COLS;
+          if (j < 0 || j >= ids.length) return;
+          while (j >= 0 && j < ids.length && tiles[j].state !== 'open') j += dir;
+          if (j >= 0 && j < ids.length) setHl(ids[j]);
+        }
+        return;
+      }
+      if (inSearch || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key === '/') {
+        e.preventDefault();
+        searchRef.current?.focus();
+      } else if (/^[0-5]$/.test(e.key)) {
+        const n = Number(e.key);
+        setRole(n === 0 ? null : ROLES[n - 1]);
+      } else if (e.key.toLowerCase() === 'z') {
+        run(undo);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [hl, actionable, tiles, lock, run, jsonOpen]);
+
+  const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
+
+  return (
+    <div className="desk">
+      <header className="topbar">
+        <div className="brand">
+          <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+            <path d="M7 5h9a11 11 0 0 1 0 22H7z" fill="none" stroke="#C89B3C" strokeWidth="3" />
+            <path d="M12.5 11v10" stroke="#00AEEF" strokeWidth="3" />
+          </svg>
+          <div>
+            <div className="brand-word">DRAFTBOOK</div>
+            <div className="brand-sub">Fearless draft desk</div>
+          </div>
+        </div>
+        <span className="vsep" />
+        <select className="preset" value={preset} onChange={(e) => loadPreset(e.target.value)} aria-label="Series preset" title={series.subtitle}>
+          {PRESETS.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.label}
+            </option>
+          ))}
+        </select>
+        <span className="synthetic" title={SYNTHETIC_NOTICE}>
+          Synthetic scrim data
+        </span>
+        <span className="spacer" />
+        <span className="label seg-label">Fearless</span>
+        <div className="seg" role="group" aria-label="Fearless mode">
+          {(
+            [
+              ['hard', 'HARD'],
+              ['soft', 'SOFT'],
+              ['standard', 'STD'],
+            ] as [FearlessMode, string][]
+          ).map(([m, l]) => (
+            <button key={m} aria-pressed={series.mode === m} className={m !== 'standard' ? 'gold' : ''} onClick={() => run((s) => setMode(s, m), `Fearless mode: ${l}`)} title={m === 'hard' ? 'Hard Fearless: champions picked earlier are locked for both teams' : m === 'soft' ? 'Soft Fearless: a team cannot re-pick its own earlier champions' : 'Standard draft: no lockouts'}>
+              {l}
+            </button>
+          ))}
+        </div>
+        <div className="seg" role="group" aria-label="Series format">
+          {([3, 5] as const).map((f) => (
+            <button key={f} aria-pressed={series.format === f} onClick={() => run((s) => setFormat(s, f))}>
+              BO{f}
+            </button>
+          ))}
+        </div>
+        <span className="vsep" />
+        <button className="tbtn" onClick={() => run(undo)} disabled={g.actions.length === 0} title="Undo last draft step (Z)">
+          <Undo2 size={13} /> Undo <span className="kbd">Z</span>
+        </button>
+        <button className="tbtn" onClick={() => setJsonOpen(true)} title="Copy or import series JSON">
+          <Braces size={13} /> JSON
+        </button>
+        <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
+          <Printer size={13} /> Stage sheet
+        </button>
+      </header>
+
+      <main className="board">
+        <SideColumn
+          series={series}
+          side="blue"
+          pools={teamOnSide(g, 'blue') === 'home' ? homePools : awayPools}
+          ghost={ghost?.side === 'blue' ? ghost : null}
+          swapSel={swapSel?.side === 'blue' ? swapSel.role : null}
+          onSwapPick={onSwapPick('blue')}
+          onDropSwap={(a, b) => run((s) => swapRoles(s, 'blue', a, b), `Flex swap: blue ${a} ↔ ${b}`)}
+        />
+        <section className="center">
+          <SeriesBar
+            series={series}
+            onSelect={(gi) => run((s) => setActive(s, gi))}
+            onSwapSides={() => run(swapSides, 'Sides swapped')}
+            onWinner={(w) => run((s) => setWinner(s, s.active, w))}
+          />
+          <ChampionPool
+            tiles={tiles}
+            query={query}
+            setQuery={setQuery}
+            role={role}
+            setRole={setRole}
+            hl={hl}
+            setHl={setHl}
+            onLock={lock}
+            ranks={ranks}
+            inputRef={searchRef}
+            lockedCount={lockedCount}
+            openCount={openCount}
+            teamTag={tagOf}
+          />
+          <Workbench
+            series={series}
+            tab={tab}
+            setTab={setTab}
+            recs={recs}
+            ev={ev}
+            alerts={alerts}
+            oppPools={awayPools}
+            pinch={pinch}
+            canBanNow={canBanNow}
+            onLock={lock}
+            onSaveBranch={(label) => run((s) => saveBranch(s, label), 'Branch saved')}
+            onLoadBranch={(id) => run((s) => loadBranch(s, id), 'Branch loaded')}
+            onDeleteBranch={(id) => run((s) => deleteBranch(s, id))}
+            onNotes={(notes) => setSeries({ ...series, notes })}
+          />
+        </section>
+        <SideColumn
+          series={series}
+          side="red"
+          pools={teamOnSide(g, 'red') === 'home' ? homePools : awayPools}
+          ghost={ghost?.side === 'red' ? ghost : null}
+          swapSel={swapSel?.side === 'red' ? swapSel.role : null}
+          onSwapPick={onSwapPick('red')}
+          onDropSwap={(a, b) => run((s) => swapRoles(s, 'red', a, b), `Flex swap: red ${a} ↔ ${b}`)}
+        />
+      </main>
+
+      {jsonOpen && (
+        <JsonModal
+          series={series}
+          onClose={() => setJsonOpen(false)}
+          onImport={(s) => {
+            setSeries(s);
+            setJsonOpen(false);
+            flash('Series imported');
+          }}
+          flash={flash}
+        />
+      )}
+      {toast && <div className={`toast${toast.err ? ' err' : ''}`} role="status">{toast.text}</div>}
+    </div>
+  );
+}
