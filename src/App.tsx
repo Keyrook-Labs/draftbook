@@ -32,8 +32,10 @@ import {
   teamOnSide,
   undo,
 } from './engine/draft';
+import { boardKey, resolveHighlight, type HighlightChoice } from './engine/highlight';
 import { autoFill, depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend, recommendNextSlot, seriesAttrition, tacticalCallout } from './engine/macro';
 import { applyScoutProfile } from './engine/importer';
+import { analyzePoolSurvival } from './engine/poolSurvival';
 import { ROLES, type FearlessMode, type Role, type Side } from './engine/types';
 import { useSeries } from './state';
 
@@ -55,7 +57,7 @@ function useRoute() {
 export default function App() {
   const route = useRoute();
   const store = useSeries();
-  if (route === 'sheet') return <Sheet series={store.series} />;
+  if (route === 'sheet') return <Sheet series={store.series} flash={store.flash} toast={store.toast} />;
   return <Desk store={store} />;
 }
 
@@ -63,7 +65,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const { series, run, preset, loadPreset, toast, setSeries, flash, demo } = store;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | null>(null);
-  const [hlRaw, setHl] = useState<string | null>(null);
+  const [choice, setChoice] = useState<HighlightChoice | null>(null);
   const [tab, setTab] = useState<BenchTab>('coach');
   const [swapSel, setSwapSel] = useState<{ side: Side; role: Role } | null>(null);
   const [jsonOpen, setJsonOpen] = useState(false);
@@ -75,7 +77,9 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const tagOf = useCallback((k: 'home' | 'away') => (k === 'home' ? series.home.tag : series.away.tag), [series.home.tag, series.away.tag]);
 
   // ── Derived engine views ──
-  const recs = useMemo(() => recommend(series, 5), [series]);
+  const ranking = useMemo(() => recommend(series, CHAMPIONS.length), [series]);
+  const recs = useMemo(() => ranking.slice(0, 5), [ranking]);
+  const survival = useMemo(() => analyzePoolSurvival(series, series.away), [series]);
   const ev = useMemo(() => evaluate(series), [series]);
   const alerts = useMemo(() => depletionAlerts(series), [series]);
   const homePools = useMemo(() => poolStatus(series, 'home'), [series]);
@@ -102,7 +106,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   }, [series, g, step, actor, query, role]);
 
   const actionable = useMemo(() => tiles.filter((t) => t.state === 'open').map((t) => t.c.id), [tiles]);
-  const hl = hlRaw && actionable.includes(hlRaw) ? hlRaw : (actionable[0] ?? null);
+  // Until the user picks a tile, preview the coach's #1 call, so Enter locks it.
+  const board = boardKey(series);
+  const hl = resolveHighlight({ board, legal: actionable, ranked: ranking, choice, searching: query.trim() !== '' });
+  const setHl = useCallback((id: string) => setChoice({ board, champ: id }), [board]);
   const lockedCount = useMemo(() => fearlessLocks(series, series.active, actor).size, [series, actor]);
   const openCount = useMemo(() => CHAMPIONS.filter((c) => canAct(series, c.id).ok).length, [series]);
 
@@ -114,6 +121,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
       return null;
     }
   }, [step, hl, g]);
+  const banGhost = step?.kind === 'ban' && hl ? { side: step.side, id: hl } : null;
 
   // ── Commands ──
   const lock = useCallback(
@@ -121,7 +129,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
       const ok = run((s) => act(s, id));
       if (ok) {
         setQuery('');
-        setHl(null);
+        setChoice(null);
       }
     },
     [run],
@@ -138,7 +146,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     });
     if (ok && msg) {
       flash(msg);
-      setHl(null);
+      setChoice(null);
     }
   }, [run, flash]);
 
@@ -151,7 +159,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     });
     if (n > 0) {
       flash(`Played out ${n} slot${n === 1 ? '' : 's'} with #1 recommendations · Z steps back`);
-      setHl(null);
+      setChoice(null);
     }
   }, [run, flash]);
 
@@ -250,7 +258,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, actionable, tiles, lock, run, jsonOpen, stepNext]);
+  }, [hl, setHl, actionable, tiles, lock, run, jsonOpen, stepNext]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
 
@@ -327,6 +335,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           side="blue"
           pools={teamOnSide(g, 'blue') === 'home' ? homePools : awayPools}
           ghost={ghost?.side === 'blue' ? ghost : null}
+          banGhost={banGhost?.side === 'blue' ? banGhost.id : null}
           swapSel={swapSel?.side === 'blue' ? swapSel.role : null}
           onSwapPick={onSwapPick('blue')}
           onDropSwap={(a, b) => run((s) => swapRoles(s, 'blue', a, b), `Flex swap: blue ${a} ↔ ${b}`)}
@@ -365,6 +374,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             alerts={alerts}
             oppPools={awayPools}
             pinch={pinch}
+            survival={survival}
             attrition={attrition}
             canBanNow={canBanNow}
             onLock={lock}
@@ -380,6 +390,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           side="red"
           pools={teamOnSide(g, 'red') === 'home' ? homePools : awayPools}
           ghost={ghost?.side === 'red' ? ghost : null}
+          banGhost={banGhost?.side === 'red' ? banGhost.id : null}
           swapSel={swapSel?.side === 'red' ? swapSel.role : null}
           onSwapPick={onSwapPick('red')}
           onDropSwap={(a, b) => run((s) => swapRoles(s, 'red', a, b), `Flex swap: red ${a} ↔ ${b}`)}

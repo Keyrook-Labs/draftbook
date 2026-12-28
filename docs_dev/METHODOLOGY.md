@@ -306,3 +306,30 @@ format and the games already played.
 
 Identical branches are not saved twice, and the draft on the board is unchanged.
 
+## 11. Pool survival (v2.4)
+
+`analyzePoolSurvival(series, scoutProfile)` in `src/engine/poolSurvival.ts`
+counts, for every player on both teams, the Signature and Comfort champions
+still unlocked for the next game. Pocket picks are not counted. Picks already
+made in the current game count as locked. In the last game of the series it
+counts what is still draftable now, and roles already drafted show their pick.
+
+- **Status**: `SAFE` 4 or more · `WATCH` 3 · `PINCH RISK` 2 · `CRITICAL` 1 or
+  none.
+- **Target**: the thinnest opponent role that is still undrafted: fewest
+  champions left, then the higher best tier, then role order. There is no target
+  while every opponent role is `SAFE`.
+- **Pinch ban**: taken from the target, or from the next thinnest role that is
+  not `SAFE` when the target has nothing left. It is the champion with the
+  highest `Σ tierWeight × 2 / (remaining + 1)` over the opponent roles that can
+  still play it, with the tier weights of §3. Bans never lock, so it applies to
+  the forecast game. In the last game it appears only while our side has a ban
+  left.
+- **Guard**: our thinnest role, when it has two champions or fewer.
+- **Standard draft**: nothing carries over, so there is no target or ban.
+
+The stage sheet lists bans for the current game while our side still has one, and
+otherwise for the next game. When that list is for the forecast game, the pinch
+ban above leads it, followed by §3 pinch values in order. The leading ban can
+therefore show a lower value than the bans under it.
+

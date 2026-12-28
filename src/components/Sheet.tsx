@@ -1,156 +1,525 @@
 import { ArrowLeft, Printer } from 'lucide-react';
-import { champ } from '../data/champions';
+import { Fragment, useEffect, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { CHAMPIONS, champ } from '../data/champions';
 import { SYNTHETIC_NOTICE } from '../data/presets';
-import { fearlessLocks, gameBans, seriesScore, sideOfTeam, teamProfile } from '../engine/draft';
-import { depletionAlerts, evaluate, pinchBanTargets, poolStatus } from '../engine/macro';
-import { ROLES, ROLE_NAMES, type Series, type TeamKey } from '../engine/types';
+import {
+  DRAFT_SEQUENCE,
+  currentStep,
+  fearlessLocks,
+  gamePicks,
+  isComplete,
+  seriesScore,
+  sideOfTeam,
+  stepLabelOf,
+  teamOnSide,
+  teamProfile,
+} from '../engine/draft';
+import { damageProfile, evaluate, powerWindow, type GamePhase } from '../engine/macro';
+import { analyzePoolSurvival, sheetPinchBans, type PoolSurvival, type RoleSurvival } from '../engine/poolSurvival';
+import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from '../engine/types';
+import type { Toast } from '../state';
+import { BriefButton } from './BriefButton';
+import { STATUS_CLASS } from './SurvivalStrip';
 import '../styles/sheet.css';
 
-const name = (id?: string) => (id ? champ(id).name : '—');
+const SIDES: readonly Side[] = ['blue', 'red'];
+const TEAMS: readonly TeamKey[] = ['home', 'away'];
+const SIDE_NAME: Record<Side, string> = { blue: 'Blue', red: 'Red' };
+const MODE_NAME: Record<FearlessMode, string> = { hard: 'Hard Fearless', soft: 'Soft Fearless', standard: 'Standard' };
+const PHASES: [GamePhase, string][] = [['early', 'Early 0–14'], ['mid', 'Mid 14–26'], ['late', 'Late 26+']];
+const PHASE_NAME: Record<GamePhase, string> = { early: 'Early', mid: 'Mid', late: 'Late' };
+const STAMP = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
-export function Sheet({ series }: { series: Series }) {
+/** The time on the sheet, refreshed when the print dialog opens so paper carries the print time. */
+function usePrintStamp(): Date {
+  const [at, setAt] = useState(() => new Date());
+  useEffect(() => {
+    const stamp = () => flushSync(() => setAt(new Date()));
+    window.addEventListener('beforeprint', stamp);
+    return () => window.removeEventListener('beforeprint', stamp);
+  }, []);
+  return at;
+}
+
+interface Props {
+  series: Series;
+  flash: (text: string, err?: boolean) => void;
+  toast: Toast | null;
+}
+
+/** `#/sheet`: one A4 landscape page a head coach can carry onstage. */
+export function Sheet({ series, flash, toast }: Props) {
+  const survival = analyzePoolSurvival(series, series.away);
   const g = series.games[series.active];
-  const score = seriesScore(series);
-  const shown = series.games.slice(0, Math.max(1, Math.min(4, series.active + 1)));
-  const pinch = pinchBanTargets(series, 'away', 6);
-  const ev = evaluate(series);
-  const alerts = depletionAlerts(series);
-  const homeSide = sideOfTeam(g, 'home');
-  const mine = homeSide === 'blue' ? ev.blue : ev.red;
-  const locks = fearlessLocks(series, series.active, 'home');
-  const mode = series.mode === 'hard' ? 'Hard Fearless' : series.mode === 'soft' ? 'Soft Fearless' : 'Standard';
+  const source = series.away.source;
 
   return (
     <div className="sheet-root">
-      <div className="sheet-tools">
+      <nav className="sheet-tools" aria-label="Sheet actions">
         <button onClick={() => (window.location.hash = '#/')}>
-          <ArrowLeft size={14} /> Back to desk
+          <ArrowLeft size={14} /> Back to Stage
         </button>
-        <button className="primary" onClick={() => window.print()}>
-          <Printer size={14} /> Print A4 landscape
-        </button>
-      </div>
+        <div className="right">
+          <BriefButton series={series} flash={flash} />
+          <button className="primary" onClick={() => window.print()}>
+            <Printer size={14} /> Print A4 Sheet
+          </button>
+        </div>
+      </nav>
 
       <article className="paper" aria-label="Stage sheet">
-        <header className="sh-head">
-          <div>
-            <div className="sh-kicker">DRAFTBOOK · Coach stage sheet</div>
-            <h1>
-              {series.home.name} <span>vs</span> {series.away.name}
-            </h1>
-          </div>
-          <dl className="sh-meta">
-            <div><dt>Format</dt><dd>Bo{series.format}</dd></div>
-            <div><dt>Mode</dt><dd>{mode}</dd></div>
-            <div><dt>Score</dt><dd className="mono">{score.home}–{score.away}</dd></div>
-            <div><dt>Prep for</dt><dd>Game {g.n} · {series.home.tag} {homeSide.toUpperCase()}</dd></div>
-            <div><dt>Locked</dt><dd className="mono">{locks.size} champs</dd></div>
-          </dl>
-        </header>
+        <Masthead series={series} />
+        <LockoutGrid series={series} />
+        <div className="sh-row sh-mid">
+          <DraftBoard series={series} />
+          <DamageSpikes series={series} />
+          <OpponentIntel series={series} survival={survival} />
+        </div>
+        <div className="sh-row sh-bottom">
+          <SurvivalTable series={series} survival={survival} />
+          <CoachNotes notes={series.notes} />
+        </div>
+        <footer className="sh-foot">
+          <span>{source ? `${series.away.tag} pools from imported ${source.label}. Other data is synthetic, not official Riot or GRID stats.` : SYNTHETIC_NOTICE}</span>
+          <span className="mono">
+            {series.id} · G{g.n} · step {g.actions.length}/20
+          </span>
+        </footer>
+      </article>
+      {toast && (
+        <div className={`toast${toast.err ? ' err' : ''}`} role="status">
+          {toast.text}
+        </div>
+      )}
+    </div>
+  );
+}
 
-        <section className="sh-locks">
-          <h2>Series fearless lockouts</h2>
-          <table>
-            <thead>
-              <tr>
-                <th>Game</th>
-                <th>Team</th>
-                {ROLES.map((r) => <th key={r}>{r}</th>)}
-                <th>Bans</th>
-                <th>Res.</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.flatMap((x) =>
-                (['home', 'away'] as TeamKey[]).map((t, k) => {
-                  const side = sideOfTeam(x, t);
-                  const cur = x.n === g.n;
+function Masthead({ series }: { series: Series }) {
+  const printed = usePrintStamp();
+  const g = series.games[series.active];
+  const score = seriesScore(series);
+  const [left, right] = series.title.split(' vs ');
+  const matchup = `${series.home.name} vs ${series.away.name}`;
+  const locked = fearlessLocks(series, series.active, 'home').size;
+  return (
+    <header className="sh-head">
+      <div className="sh-title">
+        <div className="sh-kicker">Draftbook · Coach stage sheet{series.title === matchup ? '' : ` · ${matchup}`}</div>
+        <h1>
+          {right ? (
+            <>
+              {left} <span>vs</span> {right}
+            </>
+          ) : (
+            series.title
+          )}
+        </h1>
+      </div>
+      <dl className="sh-meta">
+        <div>
+          <dt>Fearless mode</dt>
+          <dd>
+            {MODE_NAME[series.mode]} · Bo{series.format}
+          </dd>
+        </div>
+        <div>
+          <dt>Series score</dt>
+          <dd>
+            {series.home.tag} {score.home}–{score.away} {series.away.tag}
+          </dd>
+        </div>
+        <div>
+          <dt>Prep for</dt>
+          <dd>
+            Game {g.n} · {series.home.tag} {SIDE_NAME[sideOfTeam(g, 'home')]}
+          </dd>
+        </div>
+        <div>
+          <dt>Locked for {series.home.tag}</dt>
+          <dd className="mono">
+            {locked}/{CHAMPIONS.length}
+          </dd>
+        </div>
+        <div>
+          <dt>Printed</dt>
+          <dd className="mono">
+            <time dateTime={printed.toISOString()}>{STAMP.format(printed)}</time>
+          </dd>
+        </div>
+      </dl>
+    </header>
+  );
+}
+
+function gameStatus(series: Series, x: GameDraft, i: number): string {
+  if (x.winner) return `${teamProfile(series, x.winner).tag} win`;
+  if (isComplete(x)) return 'drafted';
+  if (x.actions.length > 0) return 'live';
+  return i === series.active ? 'up next' : '';
+}
+
+/** Cumulative lockout once game `i`'s picks are in; blank until that game has picks. */
+function lockedAfter(series: Series, i: number): string {
+  const picks = gamePicks(series.games[i]);
+  if (!picks.blue.length && !picks.red.length) return '';
+  if (series.mode === 'standard') return 'none';
+  const home = fearlessLocks(series, i + 1, 'home').size;
+  if (series.mode === 'hard') return `${home} locked`;
+  return `${series.home.tag} ${home} · ${series.away.tag} ${fearlessLocks(series, i + 1, 'away').size}`;
+}
+
+/** Every champion picked in every game, by role. Empty cells are left ruled for hand-filling. */
+function LockoutGrid({ series }: { series: Series }) {
+  const rule = { hard: 'Every pick locks for both teams', soft: 'Each team locks only its own picks', standard: 'Standard draft: picks shown, nothing locks' }[series.mode];
+  const cur = (i: number) => (i === series.active ? ' cur' : '');
+  // Games with no picks yet are filled in by hand, so their columns get more room.
+  const weight = series.games.map((x) => (gamePicks(x).blue.length || gamePicks(x).red.length ? 1 : 1.3));
+  const total = weight.reduce((a, b) => a + b, 0);
+  return (
+    <section className="sh-lockgrid">
+      <h2>
+        Cumulative Fearless lockouts · G1–G{series.format} <span>{rule}</span>
+      </h2>
+      <table>
+        <colgroup>
+          <col className="rl" />
+          {series.games.map((x, i) =>
+            // The role column takes 11mm (about 4%), and the two teams of each game split the rest.
+            TEAMS.map((t) => <col key={`${x.n}-${t}`} style={{ width: `${(48 * weight[i]) / total}%` }} />),
+          )}
+        </colgroup>
+        <thead>
+          <tr>
+            <th className="rl" rowSpan={2}>
+              Role
+            </th>
+            {series.games.map((x, i) => (
+              <th key={x.n} className={`game${cur(i)}`} colSpan={2}>
+                G{x.n} <small>{gameStatus(series, x, i)}</small>
+              </th>
+            ))}
+          </tr>
+          <tr>
+            {series.games.map((x, i) => (
+              <Fragment key={x.n}>
+                {TEAMS.map((t) => (
+                  <th key={t} className={`team ${t}${cur(i)}`}>
+                    {teamProfile(series, t).tag} <i className={sideOfTeam(x, t)}>{SIDE_NAME[sideOfTeam(x, t)]}</i>
+                  </th>
+                ))}
+              </Fragment>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ROLES.map((r) => (
+            <tr key={r}>
+              <th className="rl">{r}</th>
+              {series.games.map((x, i) =>
+                TEAMS.map((t) => {
+                  const id = x.roles[sideOfTeam(x, t)][r];
                   return (
-                    <tr key={`${x.n}-${t}`} className={k === 0 ? 'first' : ''}>
-                      {k === 0 && <td rowSpan={2} className="gn">G{x.n}{cur ? <small>current</small> : null}</td>}
-                      <td className={`tm ${side}`}>{teamProfile(series, t).tag} <small>{side}</small></td>
-                      {ROLES.map((r) => <td key={r}>{name(x.roles[side][r])}</td>)}
-                      <td className="bans">{gameBans(x)[side].map((b) => champ(b).short).join(', ') || '—'}</td>
-                      {k === 0 && <td rowSpan={2} className="res">{x.winner ? `${teamProfile(series, x.winner).tag} W` : cur ? 'LIVE' : '—'}</td>}
-                    </tr>
+                    <td key={`${x.n}-${t}`} className={`${t}${cur(i)}`}>
+                      {id ? champ(id).name : ''}
+                    </td>
                   );
                 }),
               )}
-            </tbody>
-          </table>
-        </section>
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr>
+            <th className="rl">Total</th>
+            {series.games.map((x, i) => (
+              <td key={x.n} className={`home${cur(i)}`} colSpan={2}>
+                {lockedAfter(series, i)}
+              </td>
+            ))}
+          </tr>
+        </tfoot>
+      </table>
+    </section>
+  );
+}
 
-        <div className="sh-grid">
-          <section>
-            <h2>Opponent pinch-ban targets</h2>
-            <ol className="sh-pinch">
-              {pinch.map((p) => (
-                <li key={p.champ}>
-                  <b>{champ(p.champ).name}</b>
-                  <span className="mono">{p.value.toFixed(1)}</span>
-                  <em>{p.reasons[0]?.label}</em>
-                </li>
-              ))}
-              {pinch.length === 0 && <li>No open comfort picks left to pinch.</li>}
-            </ol>
-          </section>
-
-          <section>
-            <h2>Role pool depletion</h2>
-            <table className="sh-pool">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>{series.home.tag} open</th>
-                  <th>{series.away.tag} open</th>
-                  <th>{series.away.tag} remaining comfort</th>
-                </tr>
-              </thead>
-              <tbody>
-                {ROLES.map((r, i) => {
-                  const h = poolStatus(series, 'home')[i];
-                  const a = poolStatus(series, 'away')[i];
+function DraftBoard({ series }: { series: Series }) {
+  const g = series.games[series.active];
+  const step = currentStep(g);
+  const prof = (s: Side) => teamProfile(series, teamOnSide(g, s));
+  return (
+    <section className="sh-board">
+      <h2>
+        Game {g.n} draft <span>{step ? `${step.label}: ${prof(step.side).tag} to ${step.kind}` : 'Draft locked'}</span>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th className="rl" />
+            {SIDES.map((s) => (
+              <th key={s} className={s}>
+                {SIDE_NAME[s]} · {prof(s).name}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ROLES.map((r) => (
+            <tr key={r}>
+              <th className="rl">{r}</th>
+              {SIDES.map((s) => {
+                const id = g.roles[s][r];
+                return (
+                  <td key={s} className="pick">
+                    {id && (
+                      <>
+                        {champ(id).name} <small>{stepLabelOf(g, id)}</small>
+                      </>
+                    )}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+          <tr className="banrow">
+            <th className="rl">Bans</th>
+            {SIDES.map((s) => (
+              <td key={s}>
+                {DRAFT_SEQUENCE.filter((x) => x.kind === 'ban' && x.side === s).map((x) => {
+                  const id = g.actions[x.index];
                   return (
-                    <tr key={r}>
-                      <td>{ROLE_NAMES[r]}</td>
-                      <td className={`mono${h.open <= 2 ? ' low' : ''}`}>{h.open}/{h.total}</td>
-                      <td className={`mono${a.open <= 2 ? ' low' : ''}`}>{a.open}/{a.total}</td>
-                      <td>{a.entries.filter((e) => e.state === 'open').map((e) => champ(e.champ).short).join(', ') || '—'}</td>
-                    </tr>
+                    <span key={x.label} className={id ? '' : 'open'}>
+                      {id ? champ(id).short : x.label}
+                    </span>
                   );
                 })}
-              </tbody>
-            </table>
-            {alerts.length > 0 && (
-              <ul className="sh-alerts">
-                {alerts.slice(0, 3).map((a) => <li key={a.text}>{a.text}</li>)}
-              </ul>
-            )}
-          </section>
+              </td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+    </section>
+  );
+}
 
-          <section>
-            <h2>Macro gameplan</h2>
-            <p className="sh-notes">{series.notes || 'No notes yet — add them in Branches & Plan.'}</p>
-            <h3>{series.away.tag} macro DNA</h3>
-            <ul className="sh-dna">
-              <li>First grubs <b>{series.away.macro.grubsPrio}%</b></li>
-              <li>First drake <b>{series.away.macro.firstDrakePrio}%</b></li>
-              <li>Top-side path <b>{series.away.macro.jgPathTop}%</b></li>
-              <li>Herald → tower <b>{series.away.macro.heraldToTower}%</b></li>
-              <li>Lane swap <b>{series.away.macro.laneSwap}%</b></li>
-            </ul>
-            <ul className="sh-bullets">
-              {series.away.macro.notes.slice(0, 2).map((n) => <li key={n}>{n}</li>)}
-              {mine.cohesion.filter((c) => c.kind === 'need').slice(0, 2).map((c) => <li key={c.label}>Our G{g.n} draft: {c.label}</li>)}
-            </ul>
-          </section>
-        </div>
+function DamageSpikes({ series }: { series: Series }) {
+  const ev = evaluate(series);
+  const sides = [ev.blue, ev.red];
+  const tag = (t: TeamKey) => teamProfile(series, t).tag;
+  const damage = sides.map((s) => damageProfile(s.picks));
+  const windows = sides.map((s, i) => powerWindow(s.curve, sides[1 - i].curve));
+  const ours = ev.blue.team === 'home' ? ev.blue : ev.red;
+  const needs = ours.cohesion.filter((c) => c.kind === 'need').slice(0, 2);
+  const edge = sides.every((s) => s.picks.length) ? `Edge ${ev.edge >= 0 ? 'Blue' : 'Red'} +${Math.abs(ev.edge).toFixed(1)}` : '';
+  return (
+    <section className="sh-dmg">
+      <h2>
+        Damage &amp; spikes <span>{edge}</span>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th />
+            {sides.map((s) => (
+              <th key={s.side} className={s.side}>
+                {tag(s.team)}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>AD / AP / True</th>
+            {damage.map((d, i) => (
+              <td key={i}>{d ? `${d.ad} / ${d.ap} / ${d.trueDmg}` : '—'}</td>
+            ))}
+          </tr>
+          <tr>
+            <th>Damage mix</th>
+            {damage.map((d, i) => (
+              <td key={i}>
+                {d && (
+                  <span className="mix">
+                    <i className="ad" style={{ width: `${d.ad}%` }} />
+                    <i className="ap" style={{ width: `${d.ap}%` }} />
+                    <i className="td" style={{ width: `${d.trueDmg}%` }} />
+                  </span>
+                )}
+              </td>
+            ))}
+          </tr>
+          {PHASES.map(([phase, label]) => (
+            <tr key={phase}>
+              <th>{label}</th>
+              {sides.map((s, i) => {
+                const other = sides[1 - i].curve;
+                const ahead = !!s.curve && !!other && s.curve[phase] > other[phase];
+                return (
+                  <td key={s.side} className={ahead ? 'ahead' : ''}>
+                    {s.curve ? s.curve[phase] : '—'}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+          <tr>
+            <th>Spike window</th>
+            {windows.map((w, i) => (
+              <td key={i}>{w ? `${PHASE_NAME[w.phase]}${w.lead === null ? '' : ` +${w.lead}`}` : '—'}</td>
+            ))}
+          </tr>
+          <tr>
+            <th>Grubs / Drake</th>
+            {sides.map((s) => (
+              <td key={s.side}>{s.curve ? `${s.radar.grubs} / ${s.radar.drake}` : '—'}</td>
+            ))}
+          </tr>
+        </tbody>
+      </table>
+      {needs.length > 0 && (
+        <ul className="sh-needs">
+          {needs.map((n) => (
+            <li key={n.label}>
+              {tag('home')}: {n.label}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
-        <footer className="sh-foot">
-          <span>{SYNTHETIC_NOTICE}</span>
-          <span className="mono">{series.id} · G{g.n} · step {g.actions.length}/20</span>
-        </footer>
-      </article>
-    </div>
+/** Pinch bans for the next draft that still has our bans in it, and the opponent's objective habits. */
+function OpponentIntel({ series, survival }: { series: Series; survival: PoolSurvival }) {
+  const { game, lead, rest } = sheetPinchBans(series, survival);
+  const m = series.away.macro;
+  return (
+    <section className="sh-intel">
+      <h2>
+        Pinch bans · G{game} <span>{series.away.tag}</span>
+      </h2>
+      <ol className="sh-pinch">
+        {/* The survival call's ban gets its own row, boxed like the call itself. */}
+        {lead && (
+          <li className="lead">
+            <b>{champ(lead.champ).name}</b>
+            <em>
+              Pool break: {lead.player} ({lead.role})
+            </em>
+            <span className="mono">{lead.value.toFixed(1)}</span>
+          </li>
+        )}
+        {rest.map((p) => (
+          <li key={p.champ}>
+            <b>{champ(p.champ).name}</b>
+            <span className="mono">{p.value.toFixed(1)}</span>
+            {/* The pool-wide "N left" count is dropped: the survival table has the sig/comfort numbers. */}
+            <em>{p.reasons[0]?.label.replace(/ — \d+ left$/, '')}</em>
+          </li>
+        ))}
+        {!lead && rest.length === 0 && <li>No open comfort picks left to pinch.</li>}
+      </ol>
+      <h3>{series.away.tag} macro DNA</h3>
+      <ul className="sh-dna">
+        <li>
+          First grubs <b>{m.grubsPrio}%</b>
+        </li>
+        <li>
+          First drake <b>{m.firstDrakePrio}%</b>
+        </li>
+        <li>
+          Top-side path <b>{m.jgPathTop}%</b>
+        </li>
+        <li>
+          Herald → tower <b>{m.heraldToTower}%</b>
+        </li>
+        <li>
+          Lane swap <b>{m.laneSwap}%</b>
+        </li>
+      </ul>
+      <ul className="sh-bullets">
+        {m.notes.slice(0, 2).map((n) => (
+          <li key={n}>{n}</li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function SurvivalTable({ series, survival }: { series: Series; survival: PoolSurvival }) {
+  const g = series.games[series.active];
+  const { guard } = survival;
+  return (
+    <section className="sh-surv">
+      <h2>
+        Bo{series.format} pool survival · G{survival.game} <span>Signature + comfort {survival.horizon === 'final' ? 'still draftable' : 'unlocked after this game'}</span>
+      </h2>
+      <table>
+        <thead>
+          <tr>
+            <th className="rl">Role</th>
+            {TEAMS.map((t) => (
+              <Fragment key={t}>
+                <th className={sideOfTeam(g, t)}>{teamProfile(series, t).name}</th>
+                <th className="risk">Risk</th>
+              </Fragment>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {ROLES.map((r, i) => (
+            <tr key={r}>
+              <th className="rl">{r}</th>
+              <SurvivalCells rs={survival.home[i]} />
+              <SurvivalCells rs={survival.away[i]} />
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="sh-call">{survival.alert}</p>
+      {guard && (
+        <p className="sh-guard">
+          Guard {series.home.tag} {guard.role}: {guard.left.length ? `only ${guard.left.map((x) => champ(x.champ).name).join(' and ')} left` : 'no sig/comfort pick left'} for G{survival.game}.
+        </p>
+      )}
+    </section>
+  );
+}
+
+function SurvivalCells({ rs }: { rs: RoleSurvival }) {
+  const names = rs.left.map((x) => champ(x.champ).name).join(', ');
+  return (
+    <>
+      <td className="left">
+        <b>{rs.player}</b> {rs.picked ? `drafted ${champ(rs.picked).name}` : names || 'none left'}
+      </td>
+      <td className="risk">
+        {rs.picked ? (
+          <span className="st drafted">Drafted</span>
+        ) : (
+          <span className={`st ${STATUS_CLASS[rs.status]}`}>
+            {rs.status} · {rs.left.length}
+          </span>
+        )}
+      </td>
+    </>
+  );
+}
+
+function CoachNotes({ notes }: { notes: string }) {
+  return (
+    <section className="sh-notes">
+      <h2>
+        Onstage coach notes <span>Gameplan from Branches &amp; Plan</span>
+      </h2>
+      {notes.trim() && <p className="sh-gameplan">{notes.trim()}</p>}
+      <div className="sh-rules" aria-hidden="true">
+        {Array.from({ length: 16 }, (_, i) => (
+          <i key={i} />
+        ))}
+      </div>
+    </section>
   );
 }

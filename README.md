@@ -5,15 +5,15 @@
 **Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
-![Mid-draft desk: Game 3 after RP4, with the 30-second turn clock, Copy Discord Brief, a Fearless lock provenance card on Orianna, damage split, power-spike curve, objective radar and comp cohesion](docs_dev/screenshot-board.png)
+![Mid-draft desk: Game 3 after RP4, with the coach's #1 pick Gragas highlighted and previewed on C9 Top, the 30-second turn clock, a Fearless lock provenance card on Orianna, damage split, power-spike curve, objective radar and comp cohesion](docs_dev/screenshot-board.png)
 
 ![Branches & Plan comparing two what-if drafts side by side: draft edge -1.3 against -1.8, Gragas and Tristana against Ornn and Jhin highlighted by role, damage split and power-spike shift, and the Game 4 Fearless fallout with Cloud9's Top pool down to one pick](docs_dev/screenshot-branches.png)
 
 | Scout · APX dossier | A4 landscape stage sheet |
 |---|---|
-| ![Scout tab: Apex Legion comfort pools by tier, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable stage sheet at #/sheet](docs_dev/screenshot-sheet.png) |
+| ![Scout tab: the Pool Survival strip for both teams above Apex Legion comfort pools, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable A4 stage sheet: lockouts for Games 1 to 5, the current draft, pinch bans, the pool survival table and ruled coach notes](docs_dev/screenshot-sheet.png) |
 
-Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna, and the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**. The scout shot is the default Game 3 BP1 state.
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna, the sheet shot is `?demo=mid#/sheet`, and the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**. The scout shot is the default Game 3 BP1 state.
 
 ![Import Match Data tab with the sample Pro CSV parsed into a live scouting profile preview](docs_dev/screenshot-import.png)
 
@@ -33,6 +33,13 @@ player's comfort pool has shrunk, and the useful questions change:
 
 DRAFTBOOK answers those questions live during the draft.
 
+## New in v2.4
+
+- **The coach's #1 is already highlighted.** Each new slot highlights the top recommendation and previews it in the side column, so `Enter` locks it. If you move the highlight, your choice stays until the board changes.
+- **Pool survival.** A strip at the top of the Scout tab counts the Signature and Comfort champions each player on both teams keeps for the next game: `SAFE` (4+), `WATCH` (3), `PINCH RISK` (2), `CRITICAL` (1 or none). It names the pinch ban to make and flags your own thinnest role.
+- **New stage sheet.** One A4 landscape page with wider columns for the games you fill in by hand, and a pinch-ban list led by the pool survival call.
+- **Ban preview.** On a ban turn the highlighted champion shows in the side column's ban slot.
+
 ## What it does
 
 - **Tournament draft engine.** The exact 20-step pro order (`BB1 RB1 BB2 RB2 BB3 RB3 → BP1 RP1 RP2 BP2 BP3 RP3 → RB4 BB4 RB5 BB5 → RP4 BP4 BP5 RP5`), with undo, Blue/Red side swap, flex role swap (drag a pick onto another role, or click the ⇅ buttons), and Bo3/Bo5 game tabs.
@@ -48,7 +55,7 @@ DRAFTBOOK answers those questions live during the draft.
 - **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly.
 - **Side-by-side branch comparison.** Once two branches exist, Branches & Plan shows them as A and B: the draft-edge delta (`Blue −1.3 vs −1.8 → −0.5`), picks by role with differences highlighted, the AD / AP / True split, the power-spike window shift, and the Fearless fallout: which champions each line alone burns for later games, and which role pools drop under two comfort picks. With fewer than two branches, **Save Current + Compare Alternate** builds the pair in one click: the current draft played out with the coach's #1 picks, against the one plan you saved, or against a line where your side takes its next-best option at every remaining pick.
 - **Guided coach tabs.** The three coach-deck tabs are numbered 1 to 3 (read the coach, check the scout, compare two plans) and tick off as you go, per game.
-- **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: series lockouts by game, pinch-ban targets, role pool depletion, and the macro gameplan.
+- **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: cumulative lockouts for every game in the series, the current draft, damage and power spikes, pinch bans, opponent macro DNA, the pool survival table, and the gameplan above ruled lines. It also has **Copy Discord Brief**.
 - **Match-data importer.** The `JSON` button opens Import / Export. Its second tab, **Import Match Data (GRID JSON / Pro CSV)**, parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load sample Pro CSV** fills in a 12-game synthetic log so the parse can be checked in one click; **Load as opponent scouting profile** swaps it into the active series without touching the draft. Malformed rows are rejected with a line number.
 - **Tactical callout.** Hovering or focusing an open champion shows a floating card: archetype and Early/Mid/Late spikes, synergy with your current picks, matchups into drafted enemies (`+ Punishes Smolder weak early lane`, `− Blind risk: Karma & Nami still open`), and the Fearless cost for the rest of the series (`Leaves 5 Support Engage picks for G4–G5`, `Denies Halberd's last Signature SUP for the series`). The card is fixed-position and clamped to the viewport, so the layout never moves.
 - **Series attrition.** The Branches & Plan tab shows cumulative lockout across the series (`10 → 20 → 27 live → 37 → 47` in `?demo=mid`), each role's surviving pool for both teams, and the role that runs dry first (`C9 TOP runs dry first: 1 pool pick left → empty by G5`).
@@ -79,7 +86,7 @@ For demos and visual checks, open the app with **`?demo=mid`** (for example `htt
 | `/` or `⌘K` / `Ctrl+K` | Focus champion search |
 | `1`–`5` / `0` | Filter Top / Jgl / Mid / Bot / Sup / all |
 | `← →` `↑ ↓` | Move the highlighted champion |
-| `Enter` | Lock the highlighted champion into the active slot. A focused button, tab or dropdown keeps its own `Enter` |
+| `Enter` | Lock the highlighted champion (the coach's #1 unless you moved it) into the active slot. A focused button, tab or dropdown keeps its own `Enter` |
 | `N` | Step: lock Draftbook's #1 recommendation |
 | `Z` | Undo one draft step |
 | `Esc` | Clear search, cancel a pending role swap and dismiss the hover card |
@@ -98,7 +105,9 @@ src/
   engine/branchDiff.ts Side-by-side branch comparator and the one-click alternate line
   engine/brief.ts      Discord Markdown series brief
   engine/turnClock.ts  30-second turn clock (time is passed in, so it is deterministic)
-  engine/draft.test.ts Vitest suite (68 tests)
+  engine/highlight.ts  Which champion is highlighted, and so what Enter locks
+  engine/poolSurvival.ts  Next-game pool survival for both teams and the stage sheet's ban list
+  engine/draft.test.ts Vitest suite (80 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid
@@ -118,7 +127,7 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (68 tests)
+npm test             # vitest (80 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```

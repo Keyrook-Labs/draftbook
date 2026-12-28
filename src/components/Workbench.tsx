@@ -3,10 +3,12 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { CohesionItem, DepletionAlert, DraftEval, Recommendation, RolePool, SeriesAttrition } from '../engine/macro';
+import type { PoolSurvival } from '../engine/poolSurvival';
 import type { Series, TeamKey } from '../engine/types';
 import { BranchesTab, type PlanView } from './BranchesTab';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
 import { Emblem, RoleCrest } from './Glyphs';
+import { SurvivalStrip } from './SurvivalStrip';
 
 export type BenchTab = 'coach' | 'scout' | 'plan';
 
@@ -19,6 +21,7 @@ interface Props {
   alerts: DepletionAlert[];
   oppPools: RolePool[];
   pinch: { champ: string; value: number; reasons: { label: string; value: number }[] }[];
+  survival: PoolSurvival;
   attrition: SeriesAttrition;
   canBanNow: boolean;
   onLock: (id: string) => void;
@@ -227,7 +230,7 @@ function CohList({ title, cls, items }: { title: string; cls: string; items: Coh
   );
 }
 
-function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
+function Scout({ series, oppPools, pinch, survival, canBanNow, onLock }: Props) {
   const opp = series.away;
   const g = series.games[series.active];
   const oppSide = sideOfTeam(g, 'away');
@@ -241,6 +244,7 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
   ];
   return (
     <div className="scout">
+      <SurvivalStrip series={series} survival={survival} />
       <div className="col">
         <div className="panel-h">
           <span className="t">{opp.name} comfort pools</span>
@@ -273,7 +277,9 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
         </table>
         <ul className="dna-notes">
           {m.notes.map((n) => (
-            <li key={n}>— {n}</li>
+            <li key={n} title={n}>
+              — {n}
+            </li>
           ))}
         </ul>
       </div>

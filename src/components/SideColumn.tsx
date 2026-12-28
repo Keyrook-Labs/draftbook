@@ -11,6 +11,8 @@ interface Props {
   side: Side;
   pools: RolePool[];
   ghost: { role: Role; id: string } | null;
+  /** Champion previewed for this side's ban when it is on the clock. */
+  banGhost: string | null;
   swapSel: Role | null;
   onSwapPick: (role: Role) => void;
   onDropSwap: (a: Role, b: Role) => void;
@@ -21,7 +23,7 @@ const BAN_STEPS: Record<Side, number[]> = {
   red: DRAFT_SEQUENCE.filter((s) => s.kind === 'ban' && s.side === 'red').map((s) => s.index),
 };
 
-export function SideColumn({ series, side, pools, ghost, swapSel, onSwapPick, onDropSwap }: Props) {
+export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSwapPick, onDropSwap }: Props) {
   const g = series.games[series.active];
   const team = teamOnSide(g, side);
   const prof = teamProfile(series, team);
@@ -72,11 +74,14 @@ export function SideColumn({ series, side, pools, ghost, swapSel, onSwapPick, on
           {BAN_STEPS[side].map((si, k) => {
             const id = bans[k];
             const now = step?.index === si;
+            const preview = !id && now ? banGhost : null;
+            const label = DRAFT_SEQUENCE[si].label;
+            const title = id ? `${champ(id).name} (${label})` : preview ? `${label} preview: ${champ(preview).name} · Enter to ban` : label;
             return (
               <FragmentWithGap key={si} gap={k === 3}>
-                <div className={`ban${id ? ' filled' : ''}${now ? ' now' : ''}`} title={id ? `${champ(id).name} (${DRAFT_SEQUENCE[si].label})` : DRAFT_SEQUENCE[si].label}>
-                  {id && <Emblem id={id} size={28} />}
-                  <span className="lbl">{DRAFT_SEQUENCE[si].label}</span>
+                <div className={`ban${id ? ' filled' : ''}${now ? ' now' : ''}${preview ? ' preview' : ''}`} title={title}>
+                  {(id || preview) && <Emblem id={(id || preview)!} size={28} />}
+                  <span className="lbl">{label}</span>
                 </div>
               </FragmentWithGap>
             );

@@ -14,6 +14,12 @@ which opponent pool is close to empty, and fall apart once games are played on
 alternating sides. We wanted the tool a Cloud9 analyst would actually keep open
 between games.
 
+## New in v2.4
+
+- The coach's #1 pick or ban is highlighted as soon as a slot opens, so `Enter` locks it. On `?demo=mid` that is Gragas.
+- A Pool Survival strip on the Scout tab shows how many Signature and Comfort champions every player keeps for the next game, with a `CRITICAL` alert at one or none and the pinch ban to make.
+- A rebuilt one-page A4 stage sheet: cumulative lockouts with room to write future games, the survival table, and a pinch-ban list led by the survival call.
+
 ## What it does
 
 - Runs the exact 20-step tournament draft (ban/pick phases 1 and 2) with undo, side swap, flex role swaps, and Bo3/Bo5 game tabs.
@@ -26,18 +32,19 @@ between games.
 - **Step** and **Play out** buttons play the draft forward with the #1 recommendation (one slot, or the rest of the game in one click) through the same Fearless rules, and `Z` undoes one slot at a time. `?demo=mid` opens Game 3 mid-draft with every chart populated.
 - Evaluates both comps on damage split, power-spike curve, an objective radar (Grubs, 2-Drake, Atakhan/Baron siege, side-lane 1-3-1), cohesion, and a composite draft edge.
 - Includes an opponent scouting dossier: comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets.
+- Forecasts pool survival for both teams over a Bo3 or Bo5: Signature and Comfort champions left per player for the next game (`SAFE` 4+, `WATCH` 3, `PINCH RISK` 2, `CRITICAL` 1 or none), under Hard or Soft Fearless.
 - Imports a scouted team's match history from a compact Pro CSV or GRID-style series JSON and turns it into the opponent profile (pools by tier, Phase-1 ban rates by side, first-objective rates). A one-click synthetic sample shows the parse.
 - Hovering any open champion shows a tactical callout: power spikes, synergy with your picks, matchups into drafted enemies, and the Fearless cost for later games.
 - Saves up to four what-if branches per series and switches between them instantly, next to a series attrition matrix (cumulative lockout G1→G5 and the role pool that runs dry first).
 - Compares two branches side by side: draft-edge delta, picks by role, AD / AP / True split, power-spike window shift, and which champions each line burns for later games, flagging role pools that drop under two comfort picks. One click builds a pair to compare from the current draft.
 - Numbers the coach tabs 1 to 3 (read, scout, compare) and ticks them off as the staff works through a game.
-- Stays keyboard-first without traps: `Enter` locks the highlighted champion, unless a button, tab or dropdown has focus.
-- Exports a printable A4 stage sheet and a JSON file for sharing prep across the staff.
+- Stays keyboard-first without traps: `Enter` locks the highlighted champion (the coach's #1 unless you moved it), unless a button, tab or dropdown has focus.
+- Exports a one-page A4 landscape stage sheet and a JSON file for sharing prep across the staff.
 
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `branchDiff.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 68 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts and series attrition.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `poolSurvival.ts`, `branchDiff.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 80 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts, series attrition, the default highlight, pool survival (Hard vs Soft Fearless, the `CRITICAL` alert) and the stage sheet's ban list agreeing with the survival call at every draft step of every preset.
 - **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
 - **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.

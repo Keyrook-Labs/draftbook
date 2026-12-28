@@ -367,6 +367,8 @@ export interface DepletionAlert {
 export function depletionAlerts(series: Series, gi = series.active): DepletionAlert[] {
   const g = series.games[gi];
   const out: DepletionAlert[] = [];
+  const bansLeft = DRAFT_SEQUENCE.slice(g.actions.length).some((s) => s.kind === 'ban');
+  const nextGame = gi + 1 < series.games.length ? `G${gi + 2}` : null;
   for (const team of ['away', 'home'] as const) {
     const side = sideOfTeam(g, team);
     const picks = gamePicks(g)[side];
@@ -376,11 +378,24 @@ export function depletionAlerts(series: Series, gi = series.active): DepletionAl
       if (rp.open > 2) continue;
       const S = side === 'blue' ? 'Blue' : 'Red';
       const who = `${S} ${ROLE_NAMES[rp.role]}`;
-      const text =
-        team === 'away'
-          ? `${who} comfort pool down to ${rp.open} pick${rp.open === 1 ? '' : 's'} — pinch ban on ${side === 'red' ? 'B4/B5' : 'R4/R5'} forces off-meta`
-          : `${who} (${teamProfile(series, team).tag}) comfort down to ${rp.open} — secure it early or flex-pick`;
-      out.push({ team, side, role: rp.role, open: rp.open, severity: rp.open <= 1 ? 'critical' : 'warn', text });
+      const sigComfort = rp.entries.filter((e) => e.state === 'open' && e.tier !== 'Pocket').length;
+      let text: string;
+      if (team === 'away') {
+        if (bansLeft) {
+          text = `${who} comfort pool down to ${rp.open} pick${rp.open === 1 ? '' : 's'} — pinch ban on ${side === 'red' ? 'B4/B5' : 'R4/R5'} forces off-meta`;
+        } else {
+          const count =
+            sigComfort !== rp.open
+              ? `${sigComfort} sig/comfort (+${rp.open - sigComfort} pocket)`
+              : `${rp.open} pick${rp.open === 1 ? '' : 's'}`;
+          text = nextGame
+            ? `${who} pool down to ${count} — bans closed; prep ${nextGame} pinch ban`
+            : `${who} pool down to ${count} — bans closed; steal on pick to force off-meta`;
+        }
+      } else {
+        text = `${who} (${teamProfile(series, team).tag}) comfort down to ${rp.open} — secure it early or flex-pick`;
+      }
+      out.push({ team, side, role: rp.role, open: rp.open, severity: rp.open <= 1 || (!bansLeft && sigComfort <= 1) ? 'critical' : 'warn', text });
     }
   }
   return out;
@@ -388,7 +403,7 @@ export function depletionAlerts(series: Series, gi = series.active): DepletionAl
 
 // ── Pinch-ban value ─────────────────────────────────────────────────────────
 
-const TIER_W: Record<PoolTier, number> = { Signature: 1, Comfort: 0.7, Pocket: 0.4 };
+export const TIER_W: Record<PoolTier, number> = { Signature: 1, Comfort: 0.7, Pocket: 0.4 };
 
 export interface Reason {
   label: string;

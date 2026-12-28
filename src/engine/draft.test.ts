@@ -74,6 +74,8 @@ import {
   turnKeyOf,
   urgencyOf,
 } from './turnClock';
+import { boardKey, resolveHighlight, type HighlightInput } from './highlight';
+import { analyzePoolSurvival, sheetPinchBans, survivalStatus } from './poolSurvival';
 import type { Series, TeamProfile } from './types';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -321,6 +323,12 @@ describe('scouting, pinch bans and recommendations', () => {
     const alerts = depletionAlerts(apex);
     const a = alerts.find((x) => x.team === 'away' && x.role === 'BOT');
     expect(a?.text).toBe('Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta');
+
+    // After all 10 bans are closed (?demo=mid), never advise B4/B5 bans; reconcile sig/comfort vs pocket and prep G4
+    const mid = demoMidSeries();
+    const sup = depletionAlerts(mid).find((x) => x.team === 'away' && x.role === 'SUP');
+    expect(sup?.severity).toBe('critical');
+    expect(sup?.text).toBe('Red Support pool down to 1 sig/comfort (+1 pocket) — bans closed; prep G4 pinch ban');
   });
 
   it('pinch value grows as Fearless narrows a player pool', () => {
@@ -1022,13 +1030,157 @@ describe('what-if branch comparator', () => {
   });
 });
 
+// ── 14. Default highlight ───────────────────────────────────────────────────
+
+describe('default highlight: Enter locks the coach #1 call', () => {
+  /** Lockable champions in the order the desk's grid shows them. */
+  const grid = (s: Series) =>
+    [...CHAMPIONS]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((c) => c.id)
+      .filter((id) => canAct(s, id).ok);
+  const highlight = (s: Series, extra: Partial<HighlightInput> = {}) =>
+    resolveHighlight({ board: boardKey(s), legal: grid(s), ranked: recommend(s, CHAMPIONS.length), ...extra });
+
+  it('highlights Gragas on ?demo=mid, so Enter locks the same champion as Step', () => {
+    const d = demoMidSeries();
+    expect(grid(d)[0]).not.toBe('gragas'); // not just the first open tile
+    expect(recommend(d, 1)[0].champ).toBe('gragas');
+    expect(highlight(d)).toBe('gragas');
+    expect(act(d, highlight(d)!)).toEqual(autoStep(d));
+  });
+
+  it("keeps the user's own choice only while the board is unchanged", () => {
+    const d = demoMidSeries();
+    const choice = { board: boardKey(d), champ: 'bard' };
+    expect(highlight(d, { choice })).toBe('bard');
+    for (const moved of [act(d, 'gragas'), undo(d)]) {
+      expect(boardKey(moved)).not.toBe(choice.board);
+      expect(highlight(moved, { choice })).toBe(recommend(moved, 1)[0].champ);
+    }
+    expect(boardKey(swapSides(fresh()))).not.toBe(boardKey(fresh()));
+  });
+
+  it('follows the grid filter, lets a search win and returns null when nothing is legal', () => {
+    const d = demoMidSeries();
+    const bot = grid(d).filter((id) => champ(id).roles.includes('BOT'));
+    const hidden = { board: boardKey(d), champ: 'ornn' }; // filtered out by the BOT tab
+    expect(highlight(d, { legal: bot, choice: hidden })).toBe('tristana');
+
+    const typed = { board: 'b', legal: ['ornn', 'gragas'], ranked: [{ champ: 'gragas' }] };
+    expect(resolveHighlight(typed)).toBe('gragas');
+    expect(resolveHighlight({ ...typed, searching: true })).toBe('ornn');
+    expect(highlight(autoFill(d))).toBeNull(); // draft complete
+  });
+});
+
+// ── 15. Pool survival ───────────────────────────────────────────────────────
+
+describe('pool survival forecast', () => {
+  const apex = buildPreset('c9-vs-apx-bo5');
+  const demo = demoMidSeries();
+  const survive = (s: Series, scout = s.away) => analyzePoolSurvival(s, scout);
+  const sup = (v: ReturnType<typeof survive>) => v.away.find((r) => r.role === 'SUP')!;
+  const ids = (r: { left: { champ: string }[] }) => r.left.map((x) => x.champ);
+
+  it('grades 4+ SAFE, 3 WATCH, 2 PINCH RISK and 1 or 0 CRITICAL', () => {
+    expect([6, 4, 3, 2, 1, 0].map(survivalStatus)).toEqual(['SAFE', 'SAFE', 'WATCH', 'PINCH RISK', 'CRITICAL', 'CRITICAL']);
+  });
+
+  it("counts this game's picks against the next one and leaves Pocket picks out", () => {
+    // Before BP1 Halberd has Alistar and Leona for G4. Braum is a Pocket pick.
+    expect(ids(sup(survive(apex)))).toEqual(['alistar', 'leona']);
+    const after = sup(survive(act(apex, 'alistar')));
+    expect(after).toMatchObject({ total: 6, status: 'CRITICAL' });
+    expect(ids(after)).toEqual(['leona']);
+  });
+
+  it('raises the CRITICAL (≤1) alert under Hard Fearless on ?demo=mid', () => {
+    const v = survive(demo);
+    expect(v).toMatchObject({ game: 4, horizon: 'next' });
+    expect(v.target).toMatchObject({ player: 'Halberd', role: 'SUP', status: 'CRITICAL' });
+    expect(v.pinchBan).toEqual({ champ: 'leona', role: 'SUP', player: 'Halberd' });
+    expect(v.alert).toBe('CRITICAL · Halberd (APX SUP) is down to 1 sig/comfort pick for G4: pinch-ban Leona to force off-meta.');
+    expect(v.guard).toMatchObject({ team: 'home', role: 'TOP', status: 'CRITICAL', left: [] });
+    expect(survive(demo)).toEqual(v); // deterministic
+  });
+
+  it('aims the ban at the next thinnest role when the CRITICAL player has nothing left', () => {
+    const roster = demo.away.roster.map((p) => (p.role === 'SUP' ? { ...p, pool: p.pool.filter((e) => e.champ === 'alistar') } : p));
+    const v = survive(demo, { ...demo.away, roster });
+    expect(v.target).toMatchObject({ role: 'SUP', status: 'CRITICAL', left: [] });
+    expect(v.alert).toBe('CRITICAL · Halberd (APX SUP) has no sig/comfort pick left for G4. Aim the pinch ban at Wraithe: Skarner.');
+  });
+
+  it('under Soft Fearless only a team’s own picks leave its pools', () => {
+    const hard = survive(demo);
+    const soft = survive(setMode(demo, 'soft'));
+    // APX lost Nautilus and Renata itself. C9's Rakan, Rell and Alistar stay open to Halberd.
+    expect(ids(sup(soft))).toEqual(['alistar', 'rell', 'rakan', 'leona']);
+    expect(sup(soft).status).toBe('SAFE');
+    expect(soft.target).toMatchObject({ player: 'Bastion', role: 'TOP', status: 'PINCH RISK' });
+    expect(soft.alert).toBe('PINCH RISK · Bastion (APX TOP) is down to 2 sig/comfort picks for G4: pinch-ban Rumble, leaving only Ornn.');
+    for (const team of ['home', 'away'] as const) {
+      soft[team].forEach((r, i) => expect(ids(r)).toEqual(expect.arrayContaining(ids(hard[team][i]))));
+    }
+  });
+
+  it('forecasts no depletion in Standard draft', () => {
+    const v = survive(setMode(demo, 'standard'));
+    expect(v).toMatchObject({ target: null, pinchBan: null, guard: null });
+    expect(v.alert).toMatch(/^Standard draft/);
+    for (const r of [...v.home, ...v.away]) expect(r.left).toHaveLength(r.total);
+  });
+
+  it('switches to the open pool in the last game and marks drafted roles', () => {
+    const v = survive(setFormat(demo, 3)); // G3 is now the last game
+    expect(v).toMatchObject({ game: 3, horizon: 'final' });
+    expect(v.home.find((r) => r.role === 'SUP')?.picked).toBe('alistar');
+    expect(v.pinchBan).toBeNull(); // C9 has no bans left
+  });
+
+  it("leads the stage sheet's G4 ban list with the survival call's ban", () => {
+    const v = survive(demo);
+    const list = sheetPinchBans(demo, v);
+    expect(list.game).toBe(v.game);
+    expect(list.lead).toMatchObject({ ...v.pinchBan });
+    expect(list.rest).toHaveLength(4);
+    expect(list.rest.map((p) => p.champ)).not.toContain('leona');
+    expect(list.rest[0].value).toBeGreaterThan(list.lead!.value); // value order alone would bury Leona
+    // At G3 BP1 C9 still bans in G3, so the G4 call is not promoted into that list.
+    expect(sheetPinchBans(apex, survive(apex))).toMatchObject({ game: 3, lead: null });
+  });
+
+  it('keeps the sheet list and the survival call in agreement at every draft step of every preset', () => {
+    let checked = 0;
+    for (const preset of PRESETS) {
+      for (const mode of ['hard', 'soft'] as const) {
+        let s = setMode(preset.build(), mode);
+        for (let gi = s.active; gi < s.format; gi++) {
+          s = setActive(s, gi);
+          while (currentStep(activeGame(s))) {
+            const v = survive(s);
+            const list = sheetPinchBans(s, v);
+            if (list.game === v.game && v.pinchBan) {
+              expect(list.lead?.champ).toBe(v.pinchBan.champ);
+              checked++;
+            }
+            s = autoStep(s);
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
+  });
+});
+
 // ── 12. Data, engine purity & CSS hygiene ───────────────────────────────────
 
 describe('dataset and anti-AI-slop CSS hygiene', () => {
   it('keeps the engine free of React and browser globals', () => {
     const dir = fileURLToPath(new URL('.', import.meta.url));
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'macro.ts', 'turnClock.ts']));
+    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'highlight.ts', 'macro.ts', 'poolSurvival.ts', 'turnClock.ts']));
     for (const f of files) {
       const src = readFileSync(`${dir}${f}`, 'utf8');
       expect(src).not.toMatch(/from ['"]react|\b(window|document|navigator|localStorage|performance)\.|\bsetInterval\b|Date\.now|Math\.random/);
