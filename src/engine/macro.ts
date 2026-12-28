@@ -522,3 +522,236 @@ export function autoFill(series: Series, steps = Infinity): Series {
   for (let i = 0; i < steps && currentStep(activeGame(s)); i++) s = autoStep(s);
   return s;
 }
+
+// ── Tactical callout (champion-pool hover card) ─────────────────────────────
+
+export interface CalloutLine {
+  tone: 'pos' | 'neg' | 'info';
+  text: string;
+}
+
+export interface TacticalCallout {
+  champ: string;
+  /** What the slot on the clock would do with this champion. */
+  kind: 'pick' | 'ban' | 'done';
+  /** Team on the clock (perspective of every line). */
+  team: TeamKey;
+  role: Role;
+  peak: 'Early' | 'Mid' | 'Late';
+  spikes: Champion['spikes'];
+  synergy: CalloutLine[];
+  matchup: CalloutLine[];
+  fearless: CalloutLine[];
+}
+
+const joinNames = (ids: string[]) => {
+  const n = ids.map((id) => champ(id).name);
+  return n.length <= 2 ? n.join(' & ') : `${n.slice(0, -1).join(', ')} & ${n[n.length - 1]}`;
+};
+
+/** Short, data-backed description of what a counter exploits in the target. */
+export function weaknessOf(c: Champion): string {
+  if (c.spikes.early <= 50) return 'weak early lane';
+  if (c.tags.includes('Hypercarry')) return 'scaling window';
+  if (c.tags.includes('Poke')) return 'poke lane';
+  if (c.tags.includes('Splitpush')) return 'side-lane split';
+  if (c.tags.includes('Frontline')) return 'frontline';
+  if (c.tags.includes('Engage')) return 'engage angles';
+  return 'lane';
+}
+
+export function peakOf(s: Champion['spikes']): TacticalCallout['peak'] {
+  if (s.early >= s.mid && s.early >= s.late) return 'Early';
+  return s.mid >= s.late ? 'Mid' : 'Late';
+}
+
+function futureLabel(series: Series, gi: number): string {
+  const next = series.games[gi].n + 1;
+  return next >= series.format ? `G${next}` : `G${next}–G${series.format}`;
+}
+
+/** Champions that will be Fearless-locked for `team` once game `gi` ends, if `extra` were also picked. */
+function locksAfter(series: Series, gi: number, team: TeamKey, extra: string[]): Set<string> {
+  const out = new Set(fearlessLocks(series, gi, team).keys());
+  if (series.mode === 'standard') return out;
+  const g = series.games[gi];
+  const p = gamePicks(g);
+  const sides: Side[] = series.mode === 'hard' ? ['blue', 'red'] : [sideOfTeam(g, team)];
+  for (const s of sides) for (const id of p[s]) out.add(id);
+  for (const id of extra) out.add(id);
+  return out;
+}
+
+/**
+ * Hover card for one champion in the pool: power spikes, synergy with the
+ * acting team's picks, matchups into the drafted enemies, and what locking it
+ * now does to the rest of the series under the active Fearless mode.
+ */
+export function tacticalCallout(series: Series, champId: string, gi = series.active): TacticalCallout {
+  const c = champ(champId);
+  const g = series.games[gi];
+  const step = currentStep(g);
+  const side: Side = step?.side ?? sideOfTeam(g, 'home');
+  const team = teamOnSide(g, side);
+  const opp = other(team);
+  const oppSide: Side = side === 'blue' ? 'red' : 'blue';
+  const picks = gamePicks(g);
+  const ally = picks[side];
+  const enemy = picks[oppSide];
+  const used = new Set(g.actions);
+  const kind: TacticalCallout['kind'] = step ? step.kind : 'done';
+  const myOpen = openRoles(g.roles[side]);
+  const oppOpen = openRoles(g.roles[oppSide]);
+  const role = (kind === 'ban' ? c.roles.find((r) => oppOpen.includes(r)) : c.roles.find((r) => myOpen.includes(r))) ?? c.roles[0];
+  const out: TacticalCallout = { champ: champId, kind, team, role, peak: peakOf(c.spikes), spikes: c.spikes, synergy: [], matchup: [], fearless: [] };
+  if (kind === 'done') {
+    out.fearless.push({ tone: 'info', text: `Game ${g.n} draft is complete` });
+    return out;
+  }
+  const allyTags = new Set(ally.flatMap((id) => champ(id).tags));
+
+  if (kind === 'pick') {
+    const pairs = c.synergies.filter((id) => ally.includes(id));
+    if (pairs.length) out.synergy.push({ tone: 'pos', text: `Pairs with ${joinNames(pairs)}` });
+    if (!allyTags.has('Engage') && c.tags.includes('Engage')) out.synergy.push({ tone: 'pos', text: 'Adds the primary engage this comp lacks' });
+    else if (!allyTags.has('Frontline') && c.tags.includes('Frontline') && ally.length >= 2) out.synergy.push({ tone: 'pos', text: 'Adds the missing frontline' });
+    if (ally.length >= 2) {
+      const before = damageSplit(ally);
+      const after = damageSplit([...ally, champId]);
+      if (after.flag && !before.flag) out.synergy.push({ tone: 'neg', text: `Tips the comp into ${after.flag === 'full-ad' ? 'full AD' : 'full AP'} (${after.flag === 'full-ad' ? after.physical : after.magic}%)` });
+      else if (before.physical >= 65 && physShare(c) <= 0.3) out.synergy.push({ tone: 'pos', text: 'Fixes the AP damage gap' });
+      else if (before.physical <= 35 && physShare(c) >= 0.7) out.synergy.push({ tone: 'pos', text: 'Fixes the AD damage gap' });
+    }
+    for (const e of enemy) if (c.counters.includes(e)) out.matchup.push({ tone: 'pos', text: `Punishes ${champ(e).name} ${weaknessOf(champ(e))}` });
+    for (const e of enemy) if (champ(e).counters.includes(champId)) out.matchup.push({ tone: 'neg', text: `Countered by ${champ(e).name}` });
+    if (step && step.index < 19) {
+      const oppLocks = fearlessLocks(series, gi, opp);
+      const open = CHAMPIONS.filter((o) => o.counters.includes(champId) && !used.has(o.id) && !oppLocks.has(o.id) && o.roles.some((r) => oppOpen.includes(r)));
+      if (open.length) out.matchup.push({ tone: 'neg', text: `Blind risk: ${joinNames(open.slice(0, 2).map((o) => o.id))}${open.length > 2 ? ` +${open.length - 2}` : ''} still open` });
+      else if (!out.matchup.some((l) => l.tone === 'neg')) out.matchup.push({ tone: 'pos', text: 'Safe blind: no open counter' });
+    }
+  } else {
+    const pairs = c.synergies.filter((id) => enemy.includes(id));
+    if (pairs.length) out.synergy.push({ tone: 'pos', text: `Ban breaks ${teamProfile(series, opp).tag} pair with ${joinNames(pairs)}` });
+    const threats = c.counters.filter((id) => ally.includes(id));
+    if (threats.length) out.matchup.push({ tone: 'pos', text: `Ban removes a counter to our ${joinNames(threats)}` });
+    const pinch = pinchValue(series, opp, champId, gi);
+    if (pinch.reasons.length) out.matchup.push({ tone: 'pos', text: pinch.reasons[0].label });
+    const own = poolTierOf(series, team, champId);
+    if (own && !fearlessLocks(series, gi, team).has(champId)) out.matchup.push({ tone: 'neg', text: `Bans our own ${own.toLowerCase()} pick` });
+  }
+
+  // Fearless future impact
+  const gamesLeft = series.format - 1 - gi;
+  const later = gamesLeft > 0 ? futureLabel(series, gi) : '';
+  if (series.mode === 'standard') out.fearless.push({ tone: 'info', text: 'Standard draft: no Fearless cost' });
+  else if (kind === 'ban') {
+    out.fearless.push({ tone: 'info', text: gamesLeft > 0 ? `Bans never lock: ${c.name} stays open for ${later}` : 'Final game: bans carry no Fearless cost' });
+  } else if (gamesLeft === 0) out.fearless.push({ tone: 'info', text: 'Final game: no Fearless cost' });
+  else {
+    const mine = locksAfter(series, gi, team, [champId]);
+    const tag = c.tags[0];
+    const depth = CHAMPIONS.filter((o) => o.id !== champId && o.tier <= 2 && o.roles.includes(role) && o.tags.includes(tag) && !mine.has(o.id)).length;
+    out.fearless.push({ tone: depth <= 2 ? 'neg' : 'info', text: `Leaves ${depth} ${ROLE_NAMES[role]} ${tag} pick${depth === 1 ? '' : 's'} for ${later}` });
+    const me = teamProfile(series, team).roster.find((p) => p.role === role);
+    const entry = me?.pool.find((e) => e.champ === champId);
+    if (me && entry) {
+      const left = me.pool.filter((e) => !mine.has(e.champ)).length;
+      out.fearless.push({ tone: left <= gamesLeft ? 'neg' : 'info', text: `Burns ${me.handle} ${entry.tier.toLowerCase()}: ${left} pool pick${left === 1 ? '' : 's'} left for ${later}` });
+    }
+    const theirs = series.mode === 'hard' ? locksAfter(series, gi, opp, [champId]) : null;
+    for (const p of teamProfile(series, opp).roster) {
+      const e = p.pool.find((x) => x.champ === champId);
+      if (!e || fearlessLocks(series, gi, opp).has(champId)) continue;
+      if (!theirs) {
+        out.fearless.push({ tone: 'pos', text: `Denies ${p.handle} ${e.tier.toLowerCase()} ${p.role} this game only (Soft)` });
+        break;
+      }
+      const sigLeft = p.pool.filter((x) => x.tier === 'Signature' && !theirs.has(x.champ)).length;
+      const text =
+        e.tier === 'Signature' && sigLeft === 0
+          ? `Denies ${p.handle}'s last Signature ${p.role} for the series`
+          : `Denies ${p.handle} ${e.tier.toLowerCase()} ${p.role} for the series`;
+      out.fearless.push({ tone: 'pos', text });
+      break;
+    }
+  }
+  return out;
+}
+
+// ── Bo3/Bo5 cumulative Fearless attrition ───────────────────────────────────
+
+export interface AttritionGame {
+  n: number;
+  /** Champions this game adds to the lockout (actual picks, or 10/5 projected). */
+  added: number;
+  /** Cumulative locked after this game. */
+  locked: number;
+  status: 'done' | 'live' | 'projected';
+}
+
+export interface RoleAttrition {
+  role: Role;
+  team: TeamKey;
+  player: string;
+  /** Comfort champions still alive once the active game's picks lock. */
+  alive: number;
+  total: number;
+  /** Tier-1/2 meta champions for the role still unlocked for this team after the active game. */
+  metaOpen: number;
+  metaTotal: number;
+  /** First game in which this pool has no comfort pick left (assumes one comfort pick per game), or null. */
+  emptyBy: number | null;
+  severity: 'critical' | 'warn' | 'ok';
+}
+
+export interface SeriesAttrition {
+  mode: Series['mode'];
+  /** Maximum lockout at the end of the series under this mode. */
+  max: number;
+  games: AttritionGame[];
+  roles: RoleAttrition[];
+  /** Role pool that runs dry first, if any is at risk. */
+  critical: RoleAttrition | null;
+}
+
+export function seriesAttrition(series: Series): SeriesAttrition {
+  const per = series.mode === 'hard' ? 10 : series.mode === 'soft' ? 5 : 0;
+  let locked = 0;
+  const games: AttritionGame[] = series.games.map((g, k) => {
+    const p = gamePicks(g);
+    const actual = series.mode === 'hard' ? p.blue.length + p.red.length : series.mode === 'soft' ? Math.max(p.blue.length, p.red.length) : 0;
+    const status: AttritionGame['status'] = k < series.active || g.actions.length >= 20 ? 'done' : k === series.active ? 'live' : 'projected';
+    const added = status === 'projected' ? per : actual;
+    locked += added;
+    return { n: g.n, added, locked, status };
+  });
+  const gi = series.active;
+  const gamesLeft = series.format - 1 - gi;
+  const n = series.games[gi].n;
+  const roles: RoleAttrition[] = [];
+  for (const team of ['away', 'home'] as const) {
+    const after = locksAfter(series, gi, team, []);
+    for (const p of teamProfile(series, team).roster) {
+      const alive = p.pool.filter((e) => !after.has(e.champ)).length;
+      const meta = CHAMPIONS.filter((c) => c.tier <= 2 && c.roles.includes(p.role));
+      const emptyAt = n + alive + 1;
+      const severity: RoleAttrition['severity'] = series.mode === 'standard' ? 'ok' : alive < gamesLeft || alive === 0 ? 'critical' : alive <= gamesLeft + 1 ? 'warn' : 'ok';
+      roles.push({
+        role: p.role,
+        team,
+        player: p.handle,
+        alive,
+        total: p.pool.length,
+        metaOpen: meta.filter((c) => !after.has(c.id)).length,
+        metaTotal: meta.length,
+        emptyBy: series.mode !== 'standard' && emptyAt <= series.format ? emptyAt : null,
+        severity,
+      });
+    }
+  }
+  const order = { critical: 0, warn: 1, ok: 2 };
+  const ranked = [...roles].sort((a, b) => order[a.severity] - order[b.severity] || a.alive - b.alive || Number(a.team === 'home') - Number(b.team === 'home') || ROLES.indexOf(a.role) - ROLES.indexOf(b.role));
+  const critical = ranked[0] && ranked[0].severity !== 'ok' ? ranked[0] : null;
+  return { mode: series.mode, max: per * series.format, games, roles, critical };
+}

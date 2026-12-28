@@ -1,0 +1,31 @@
+# DRAFTBOOK guidelines for Junie / JetBrains AI
+
+DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends coaching staffs. Vite 6, React 19, strict TypeScript, Vitest 4. No backend, no network calls, no LLM at runtime.
+
+## Architecture
+
+- `src/engine/` is pure and deterministic. Every command takes a `Series` and returns a new one; never mutate input. Illegal moves throw `DraftError` (draft) or `ImportError` (importer).
+  - `types.ts`: plain serialisable domain types. A whole series must round-trip through JSON.
+  - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules).
+  - `macro.ts`: damage split, spikes, objective radar, cohesion, pool status, pinch bans, recommendations, Step/Play out, `tacticalCallout` (pool hover card) and `seriesAttrition` (Bo5 lockout matrix).
+  - `importer.ts`: Pro CSV and GRID-style JSON → opponent `TeamProfile`.
+- `src/data/`: 71 hand-authored champions and synthetic presets. Never present synthetic data as GRID or official match data.
+- `src/components/`, `src/App.tsx`: render engine views only. UI state changes go through `run(fn)` in `state.ts` so engine errors become toasts.
+- `src/styles/app.css`: broadcast desk theme. The desk must fit 1280×800 with no scrolling.
+
+## Rules
+
+- Recommendation scores must equal the sum of their listed reasons. Document any new formula in `docs_dev/METHODOLOGY.md`.
+- CSS hygiene is enforced by a test: shadows only `rgba(0, 0, 0, x)` or white ≤ 0.16 (or `--spec`/`--lift` vars), no `text-shadow`/`drop-shadow`, no purple, no pill radii, `border-left` only as a 1px `--hair` divider.
+- Hover cards and modals use `position: fixed` and must not shift layout or leave the viewport.
+- Do not add runtime dependencies without a strong reason.
+
+## Testing
+
+```bash
+npm run typecheck && npm test && npm run build && npm run build:pages
+```
+
+- All tests live in `src/engine/draft.test.ts` (node environment). Add engine tests there for every behaviour change, including malformed-input cases.
+- Visual checks: `?demo=mid` loads a deterministic mid-draft G3. Verify the board, Scout, Branches & Plan, and the Import / Export modal at 1280×800 with zero overflow and zero console errors.
+- Run configurations for WebStorm / IntelliJ are in `.idea/runConfigurations/` (Dev Server, Run Tests, Build Pages).

@@ -23,13 +23,15 @@ between games.
 - **Step** and **Play out** buttons play the draft forward with the #1 recommendation (one slot, or the rest of the game in one click) through the same Fearless rules, and `Z` undoes one slot at a time. `?demo=mid` opens Game 3 mid-draft with every chart populated.
 - Evaluates both comps on damage split, power-spike curve, an objective radar (Grubs, 2-Drake, Atakhan/Baron siege, side-lane 1-3-1), cohesion, and a composite draft edge.
 - Includes an opponent scouting dossier: comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets.
-- Saves up to four what-if branches per series and switches between them instantly.
+- Imports a scouted team's match history from a compact Pro CSV or GRID-style series JSON and turns it into the opponent profile (pools by tier, Phase-1 ban rates by side, first-objective rates). A one-click synthetic sample shows the parse.
+- Hovering any open champion shows a tactical callout: power spikes, synergy with your picks, matchups into drafted enemies, and the Fearless cost for later games.
+- Saves up to four what-if branches per series and switches between them instantly, next to a series attrition matrix (cumulative lockout G1→G5 and the role pool that runs dry first).
 - Exports a printable A4 stage sheet and a JSON file for sharing prep across the staff.
 
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 37 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches and JSON round-trip.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 45 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts and series attrition.
 - **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
 - **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.
@@ -55,7 +57,7 @@ that budget directly.
 
 ## What's next
 
-- Import real scrim logs and official match data through GRID's API (with proper authorisation) to populate pools and macro DNA automatically.
+- Connect the importer to GRID's API directly (with proper authorisation). Today it parses pasted GRID-style JSON and has not been tested against a live feed.
 - Multi-seat sync so the head coach and analysts can co-edit branches.
 - A patch-diff mode that flags pool entries affected by balance changes.
 
@@ -63,7 +65,7 @@ that budget directly.
 
 The presets are **curated synthetic scrim scenarios**. Opponent teams, player
 handles, pools, win rates and tendencies are fictional, and Cloud9 slots are
-labelled by role only. No GRID or official player statistics are included or
+labelled by role only. The importer samples use a fictional team. No GRID or official player statistics are included or
 claimed.
 
 ## Try it

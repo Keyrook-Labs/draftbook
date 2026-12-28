@@ -163,3 +163,78 @@ composite = 0.5 × mean(radar) + 0.3 × mean(spikes) + 0.2 × cohesion%
 cohesion% = 100 × strengths / (strengths + needs)
 edge      = composite(Blue) − composite(Red)
 ```
+
+## 6. Match-data importer (v2.1)
+
+`src/engine/importer.ts` builds the scouted opponent's `TeamProfile` from one
+of two inputs. Both are normalised into one record per game of the scouted team.
+
+- **Pro CSV**: `game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`.
+  Picks are five champions in `TOP|JGL|MID|BOT|SUP` order, optionally as
+  `Handle:Champion`. Bans are the team's own bans in draft order. Flags accept
+  `1/0`, `true/false`, `yes/no`, `W/L`; a blank flag counts as unknown and is
+  left out of that percentage. `# team: Name (TAG)` names the team.
+- **GRID-style JSON**: modelled on the GRID Series State shape (`games → teams →
+  players → character.name`, `team.side`, `team.won`, bans from `draftActions`
+  of type `ban` whose `drafter.id` is the team). A `{ data: { seriesState } }`
+  envelope is unwrapped. Without an explicit team, the most frequent non-Cloud9
+  team is scouted. Missing roles are filled from champion primary/flex roles.
+  This shape has not been tested against a live GRID feed.
+
+Derived values:
+
+```
+pool per role: rank champions by games, then wins, then name; keep 7
+  Signature  games ≥ 2 and games ≥ 25% of the role's games (max 2 per role)
+  Comfort    games ≥ 2
+  Pocket     1 game
+winRate      = round(100 × wins / games)
+P1 ban rate  = round(100 × games on side S with the champion in bans[0..2] / games on side S)
+grubsPrio, firstDrakePrio, heraldToTower, laneSwap = % of known flags that are true
+jgPathTop    = grubsPrio (neither input carries the jungle start, so Voidgrubs priority is the proxy)
+handle       = most frequent player name in that role, else "<TAG> <Role>"
+```
+
+Malformed structure (missing columns, wrong field count, bad side or flag,
+fewer than five picks, unparseable JSON) raises an `ImportError` with the line
+or game number. Unknown champion names are skipped with a warning. Loading the
+profile replaces only `series.away`; draft actions and Fearless locks are
+unchanged.
+
+## 7. Tactical callout (v2.1)
+
+`tacticalCallout(series, champ)` is computed from the perspective of the team on
+the clock.
+
+- **Spikes**: the champion's early/mid/late values; the peak is the largest.
+- **Synergy (pick)**: synergy pairs with our current picks; adds missing engage
+  or frontline; flags a new full-AD/AP stack or fixes an AD/AP gap.
+- **Synergy (ban)**: synergy pairs the ban breaks on the enemy side.
+- **Matchups**: `Punishes X <weakness>` for each drafted enemy this champion
+  counters, `Countered by X` for the reverse, and before the last pick a blind
+  risk list of open counters that fit an open enemy role. The weakness label is
+  the first that applies: early spike ≤ 50 → weak early lane, Hypercarry →
+  scaling window, Poke → poke lane, Splitpush → side-lane split, Frontline,
+  Engage, else lane.
+- **Fearless impact (pick, Hard/Soft, games left)**:
+  `Leaves N <Role> <primary tag> picks` counts Tier-1/2 champions with that role
+  and tag still unlocked for us once this game's picks lock. `Burns <player>
+  <tier>` counts our player's pool picks left. `Denies <player> …` fires when the
+  champion is in the opponent's live pool; "last Signature" when no other
+  Signature of that player survives (Hard only; Soft denies this game only).
+- Bans never lock, Standard has no Fearless cost, and the final game has none.
+
+## 8. Series attrition (v2.1)
+
+```
+added(game)  = actual picks (Hard: both teams; Soft: one team's) for done/live games,
+               10 (Hard) or 5 (Soft) for projected games; 0 in Standard
+locked(game) = cumulative sum of added
+alive(team, role) = pool picks not locked once the active game's picks lock
+gamesLeft    = format − active game number
+severity     = critical if alive < gamesLeft or alive = 0; warn if alive ≤ gamesLeft + 1
+emptyBy      = active game number + alive + 1 (if within the series), assuming one pool pick per game
+```
+
+The role shown as running dry first is the most severe, then fewest alive, with
+the opponent listed before Cloud9 on ties.

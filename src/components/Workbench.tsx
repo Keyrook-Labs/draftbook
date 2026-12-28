@@ -2,7 +2,7 @@ import { AlertTriangle, Check, CircleDashed, GitBranch, Save, Trash2 } from 'luc
 import { useState } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, gamePicks, sideOfTeam, teamOnSide } from '../engine/draft';
-import type { CohesionItem, DepletionAlert, DraftEval, Recommendation, RolePool } from '../engine/macro';
+import type { CohesionItem, DepletionAlert, DraftEval, Recommendation, RolePool, SeriesAttrition } from '../engine/macro';
 import { ROLES, type Series, type TeamKey } from '../engine/types';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
 import { Emblem, RoleCrest } from './Glyphs';
@@ -18,6 +18,7 @@ interface Props {
   alerts: DepletionAlert[];
   oppPools: RolePool[];
   pinch: { champ: string; value: number; reasons: { label: string; value: number }[] }[];
+  attrition: SeriesAttrition;
   canBanNow: boolean;
   onLock: (id: string) => void;
   onSaveBranch: (label: string) => void;
@@ -305,7 +306,7 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
   );
 }
 
-function Plan({ series, onSaveBranch, onLoadBranch, onDeleteBranch, onNotes }: Props) {
+function Plan({ series, attrition, onSaveBranch, onLoadBranch, onDeleteBranch, onNotes }: Props) {
   const [label, setLabel] = useState('');
   const g = series.games[series.active];
   const full = series.branches.length >= MAX_BRANCHES;
@@ -371,12 +372,96 @@ function Plan({ series, onSaveBranch, onLoadBranch, onDeleteBranch, onNotes }: P
         </div>
       </div>
       <div className="col">
+        <Attrition series={series} a={attrition} />
         <div className="panel-h">
           <span className="t">Macro gameplan notes</span>
-          <span className="label">Printed on stage sheet</span>
+          <span className="label">On stage sheet</span>
         </div>
         <textarea className="field" value={series.notes} onChange={(e) => onNotes(e.target.value)} placeholder="Level-1, grubs vs drake call, Atakhan setup, side-lane assignments…" aria-label="Gameplan notes" />
       </div>
     </div>
+  );
+}
+
+const MODE_UNIT: Record<Series['mode'], string> = {
+  hard: 'locked for both teams',
+  soft: 'locked per team',
+  standard: 'Standard: no lockouts',
+};
+
+function Attrition({ series, a }: { series: Series; a: SeriesAttrition }) {
+  const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
+  const per = a.max / series.format || 1;
+  const byTeam = (t: TeamKey) => a.roles.filter((r) => r.team === t);
+  const away = byTeam('away');
+  const home = byTeam('home');
+  const crit = a.critical;
+  return (
+    <div className="attr">
+      <div className="panel-h">
+        <span className="t">Series attrition G1→G{series.format}</span>
+        <span className="label">{MODE_UNIT[a.mode]}</span>
+      </div>
+      <div className="attr-bar" style={{ gridTemplateColumns: `repeat(${series.format}, 1fr)` }} aria-label="Cumulative Fearless lockout by game">
+        {a.games.map((g) => (
+          <div key={g.n} className={`attr-seg ${g.status}${g.n === series.games[series.active].n ? ' cur' : ''}`} title={`G${g.n}: +${g.added} → ${g.locked} ${g.status === 'projected' ? '(projected)' : ''}`}>
+            <b className="mono">{g.locked}</b>
+            <span className="track">
+              <i style={{ width: `${Math.min(100, (100 * g.added) / per)}%` }} />
+            </span>
+            <small>G{g.n}{g.status === 'live' ? ' live' : g.status === 'projected' ? ' proj.' : ''}</small>
+          </div>
+        ))}
+      </div>
+      <table className="attr-roles">
+        <thead>
+          <tr>
+            <th />
+            <th className="c-red">{tagOf('away')} pool</th>
+            <th className="c-blue">{tagOf('home')} pool</th>
+            <th>Meta</th>
+          </tr>
+        </thead>
+        <tbody>
+          {ROLES.map((r, i) => {
+            const o = away[i];
+            const h = home[i];
+            return (
+              <tr key={r}>
+                <td className="rl">
+                  <RoleCrest role={r} size={10} /> {r}
+                </td>
+                <PoolPips x={o} />
+                <PoolPips x={h} />
+                <td className="mt mono" title={`Tier-1/2 ${r} champions still unlocked for ${tagOf('home')} after this game`}>
+                  {h?.metaOpen ?? 0}/{h?.metaTotal ?? 0}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <div className={`attr-crit${crit ? (crit.severity === 'critical' ? ' c-gold' : '') : ' c-mint'}`}>
+        {crit
+          ? `${tagOf(crit.team)} ${crit.role} runs dry first: ${crit.alive} pool pick${crit.alive === 1 ? '' : 's'} left${crit.emptyBy ? ` → empty by G${crit.emptyBy}` : ''}`
+          : a.mode === 'standard'
+            ? 'No Fearless lockouts in Standard draft'
+            : `No role pool at risk before G${series.format}`}
+      </div>
+    </div>
+  );
+}
+
+function PoolPips({ x }: { x?: SeriesAttrition['roles'][number] }) {
+  if (!x) return <td />;
+  return (
+    <td className={`pp ${x.severity}`} title={`${x.player}: ${x.alive}/${x.total} pool picks alive after this game`}>
+      <span className="pips">
+        {Array.from({ length: x.total }, (_, k) => (
+          <i key={k} className={`pip ${k < x.alive ? 'open' : 'locked'}`} />
+        ))}
+      </span>
+      <span className="n mono">{x.alive}</span>
+    </td>
   );
 }

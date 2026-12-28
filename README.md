@@ -9,7 +9,9 @@ Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Sco
 |---|---|
 | ![Scout tab: Apex Legion comfort pools by tier, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable stage sheet at #/sheet](docs_dev/screenshot-sheet.png) |
 
-Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid`; the scout shot is the default Game 3 BP1 state.
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the tactical callout open on Leona; the scout shot is the default Game 3 BP1 state.
+
+![Import Match Data tab with the sample Pro CSV parsed into a live scouting profile preview](docs_dev/screenshot-import.png)
 
 ![Architecture](docs_dev/ARCHITECTURE.svg)
 
@@ -38,13 +40,16 @@ DRAFTBOOK answers those questions live during the draft.
 - **Scout dossier.** Opponent comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets that re-rank as Fearless narrows the pools.
 - **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly.
 - **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: series lockouts by game, pinch-ban targets, role pool depletion, and the macro gameplan.
+- **Match-data importer.** The `JSON` button opens Import / Export. Its second tab, **Import Match Data (GRID JSON / Pro CSV)**, parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load sample Pro CSV** fills in a 12-game synthetic log so the parse can be checked in one click; **Load as opponent scouting profile** swaps it into the active series without touching the draft. Malformed rows are rejected with a line number.
+- **Tactical callout.** Hovering or focusing an open champion shows a floating card: archetype and Early/Mid/Late spikes, synergy with your current picks, matchups into drafted enemies (`+ Punishes Smolder weak early lane`, `− Blind risk: Karma & Nami still open`), and the Fearless cost for the rest of the series (`Leaves 5 Support Engage picks for G4–G5`, `Denies Halberd's last Signature SUP for the series`). The card is fixed-position and clamped to the viewport, so the layout never moves.
+- **Series attrition.** The Branches & Plan tab shows cumulative lockout across the series (`10 → 20 → 27 live → 37 → 47` in `?demo=mid`), each role's surviving pool for both teams, and the role that runs dry first (`C9 TOP runs dry first: 1 pool pick left → empty by G5`).
 - **Series JSON.** Copy, download or import the whole series. Imports are replayed through the rules engine, so a file with an illegal Fearless state is rejected.
 
 The 71 champions ship with hand-authored coaching metadata and monogram emblems. The app needs no network, no images and no backend.
 
 ## Data disclaimer
 
-All three preset series are **curated synthetic scrim scenarios**. Opponent team
+All three preset series, and both importer samples (fictional team "Ironvale Esports"), are **curated synthetic scrim scenarios**. Opponent team
 names, player handles, comfort pools, win rates, ban tendencies and macro
 tendencies are fictional. Cloud9 player slots are labelled by role only. None of
 it is GRID or official match data. Scoring formulas are documented in
@@ -76,8 +81,10 @@ For demos and visual checks, open the app with **`?demo=mid`** (for example `htt
 src/
   engine/types.ts      Plain serialisable domain types
   engine/draft.ts      Pure draft engine: sequence, Fearless locks, undo, swaps, branches, JSON
-  engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations, Step/Play out
-  engine/draft.test.ts Vitest suite (37 tests)
+  engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations, Step/Play out,
+                       tactical callout, series attrition
+  engine/importer.ts   Pro CSV + GRID-style JSON → opponent scouting profile
+  engine/draft.test.ts Vitest suite (45 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid
@@ -97,14 +104,18 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (37 tests)
+npm test             # vitest (45 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid`, the Scout and Branches & Plan tabs, the JSON modal and the stage sheet, with no console errors. `npm audit` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid` (with tactical callouts on edge tiles), the Scout and Branches & Plan tabs, the Import / Export modal with the sample CSV loaded, the Scout tab after import, and the stage sheet, with no console errors. `npm audit` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
+
+## JetBrains setup
+
+WebStorm / IntelliJ run configurations (Dev Server, Run Tests, Build Pages) are in `.idea/runConfigurations/`, and Junie project guidelines are in `.junie/guidelines.md`. See [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md).
 
 ## License
 

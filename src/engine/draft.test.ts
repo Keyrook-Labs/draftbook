@@ -43,8 +43,19 @@ import {
   poolStatus,
   recommend,
   recommendNextSlot,
+  seriesAttrition,
   spikeCurve,
+  tacticalCallout,
 } from './macro';
+import {
+  ImportError,
+  SAMPLE_GRID_JSON,
+  SAMPLE_PRO_CSV,
+  applyScoutProfile,
+  importMatchData,
+  parseProCsv,
+  resolveChampion,
+} from './importer';
 import type { Series, TeamProfile } from './types';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -466,7 +477,161 @@ describe('autopilot step, play-out and ?demo=mid', () => {
   });
 });
 
-// ── 8. Data & CSS hygiene ───────────────────────────────────────────────────
+// ── 8. Match-data importer, tactical callout, attrition ────────────────────
+
+const HEADER = 'game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win';
+const ROW = "G1,blue,Cloud9,K'Sante|Vi|Azir|Kai'Sa|Rell,Orianna|Sejuani|Ashe,1,0,1,0,1";
+
+describe('GRID JSON & Pro CSV scouting importer', () => {
+  it('builds a full opponent profile from the sample Pro CSV', () => {
+    const r = importMatchData(SAMPLE_PRO_CSV);
+    expect(r.format).toBe('pro-csv');
+    expect(r.warnings).toEqual([]);
+    expect([r.games.length, r.wins, r.losses]).toEqual([12, 8, 4]);
+    const p = r.profile;
+    expect([p.key, p.name, p.tag]).toEqual(['away', 'Ironvale Esports', 'IVE']);
+    expect(p.roster.map((x) => x.handle)).toEqual(['Crag', 'Fenwick', 'Lumen', 'Quiver', 'Bastille']);
+    const bot = p.roster.find((x) => x.role === 'BOT')!;
+    expect(bot.pool.map((e) => [e.champ, e.tier, e.games])).toEqual([
+      ['kaisa', 'Signature', 4], ['kalista', 'Signature', 4], ['varus', 'Comfort', 2], ['xayah', 'Pocket', 1], ['zeri', 'Pocket', 1],
+    ]);
+    expect(bot.pool[0].winRate).toBe(75); // Kai'Sa 3 of 4
+    for (const pl of p.roster) expect(pl.pool.filter((e) => e.tier === 'Signature').length).toBeLessThanOrEqual(2);
+    // Phase-1 bans = first three bans, rated per side (6 blue, 6 red games)
+    expect(p.bans.blue[0]).toEqual({ champ: 'orianna', rate: 83 });
+    expect(p.bans.red[0]).toEqual({ champ: 'corki', rate: 83 });
+    expect(p.bans.blue.some((b) => b.champ === 'jinx')).toBe(false); // Jinx is only ever banned 4th
+    expect(p.macro).toMatchObject({ grubsPrio: 83, firstDrakePrio: 33, heraldToTower: 67, laneSwap: 25 });
+    expect(p.macro.notes[0]).toBe('Imported 12 games (8–4) from Pro CSV');
+    expect(p.source).toEqual({ kind: 'pro-csv', games: 12, label: 'Pro CSV · 12 games' });
+    expect(importMatchData(SAMPLE_PRO_CSV)).toEqual(r); // deterministic
+  });
+
+  it('parses GRID-style series JSON, auto-scouting the non-Cloud9 team and reading bans from draftActions', () => {
+    const r = importMatchData(SAMPLE_GRID_JSON);
+    expect(r.format).toBe('grid-json');
+    expect([r.profile.name, r.profile.tag, r.games.length, r.wins, r.losses]).toEqual(['Ironvale Esports', 'IVE', 2, 1, 1]);
+    expect(r.games.map((g) => g.side)).toEqual(['blue', 'red']);
+    expect(r.games[0].bans).toEqual(['corki', 'ambessa', 'vi']);
+    expect(r.profile.roster[0].pool.map((e) => e.champ)).toEqual(['ksante', 'rumble']);
+    expect(r.profile.bans.red.map((b) => b.champ)).toEqual(['ashe', 'orianna', 'sejuani']);
+    expect(r.profile.macro.laneSwap).toBe(50);
+    const c9 = importMatchData(SAMPLE_GRID_JSON, { scout: 'C9' });
+    expect(c9.profile.name).toBe('Cloud9');
+    expect(c9.profile.roster.find((x) => x.role === 'MID')!.pool.map((e) => e.champ)).toEqual(['azir', 'orianna']);
+    // Roles are inferred when the feed omits them
+    const raw = JSON.parse(SAMPLE_GRID_JSON);
+    for (const g of raw.data.seriesState.games) for (const t of g.teams) for (const pl of t.players) delete pl.role;
+    const inferred = importMatchData(JSON.stringify(raw));
+    expect(inferred.profile.roster.find((x) => x.role === 'SUP')!.pool.map((e) => e.champ)).toEqual(['nautilus', 'alistar']);
+  });
+
+  it('resolves champion names, ids and aliases', () => {
+    expect(resolveChampion("Kai'Sa")).toBe('kaisa');
+    expect(resolveChampion('MonkeyKing')).toBe('wukong');
+    expect(resolveChampion('Jarvan IV')).toBe('jarvan');
+    expect(resolveChampion('renata glasc')).toBe('renata');
+    expect(resolveChampion('Not A Champ')).toBeNull();
+    const csv = parseProCsv(`${HEADER},players\nG1,b,X,ksante|vi|azir|kaisa|rell,,,,,,,A|B|C|D|E`);
+    expect(csv.games[0].picks.map((p) => p.player)).toEqual(['A', 'B', 'C', 'D', 'E']);
+    expect(csv.games[0].firstGrubs).toBeNull(); // blank = unknown, not false
+  });
+
+  it('rejects malformed input with a specific, line-numbered error', () => {
+    const bad = (text: string, re: RegExp) => {
+      expect(() => importMatchData(text)).toThrow(ImportError);
+      expect(() => importMatchData(text)).toThrow(re);
+    };
+    bad('', /Paste a Pro CSV/);
+    bad('game_id,side\nG1,blue', /missing columns: opponent, picks/);
+    bad(`${HEADER}\nG1,purple,C9,a|b|c|d|e,,1,0,1,0,1`, /Line 2: side must be blue or red/);
+    bad(`${HEADER}\nG1,blue,C9,ksante|vi|azir,,1,0,1,0,1`, /Line 2: picks needs 5 champions/);
+    bad(`${HEADER}\nG1,blue,C9,ksante|vi|azir|kaisa|rell,,maybe,0,1,0,1`, /Line 2: first_grubs must be/);
+    bad(`${HEADER}\n${ROW},extra`, /Line 2: expected 10 fields, found 11/);
+    bad(`${HEADER}\n"G1,blue`, /unterminated quoted field/);
+    bad(HEADER, /No usable games/);
+    bad('{"games": [', /not parseable/);
+    bad('{"teams": []}', /needs a "games" array/);
+    bad('{"games": [{"teams": [{"name": "X", "side": "green", "players": []}]}]}', /side must be blue or red/);
+    expect(() => importMatchData(SAMPLE_GRID_JSON, { scout: 'Nobody' })).toThrow(/does not appear/);
+    // Unknown champions are skipped with a warning instead of failing the whole import
+    const r = importMatchData(`# team: Test Five (TF5)\n${HEADER}\nG1,blue,C9,ksante|Notachamp|azir|kaisa|rell,Ziggs|Nope,1,0,1,0,1`);
+    expect(r.profile.tag).toBe('TF5');
+    expect(r.warnings).toEqual(['Line 3: unknown champion "Notachamp" skipped', 'Line 3: unknown ban "Nope" skipped']);
+    expect(r.profile.roster.find((x) => x.role === 'JGL')!.pool).toEqual([]);
+  });
+
+  it('loads into the active series as the scouted opponent without touching draft state', () => {
+    const apex = buildPreset('c9-vs-apx-bo5');
+    const s = applyScoutProfile(apex, importMatchData(SAMPLE_PRO_CSV).profile);
+    expect(s.away.name).toBe('Ironvale Esports');
+    expect(s.title).toBe('Cloud9 vs Ironvale Esports');
+    expect(s.games).toEqual(apex.games);
+    expect(s.home).toBe(apex.home);
+    expect(fromJSON(toJSON(s))).toEqual(s); // persists through the validated round-trip
+    expect(poolStatus(s, 'away').find((r) => r.role === 'BOT')!.player).toBe('Quiver');
+    // Kai'Sa and Kalista were picked in G1/G2, so they are Fearless-locked in Quiver's imported pool
+    const bot = poolStatus(s, 'away').find((r) => r.role === 'BOT')!;
+    expect(bot.entries.filter((e) => e.state === 'locked').map((e) => e.champ).sort()).toEqual(['kaisa', 'varus', 'xayah']);
+    expect(recommend(s, 3)).toHaveLength(3);
+  });
+});
+
+describe('tactical callout and series attrition', () => {
+  const apex = buildPreset('c9-vs-apx-bo5');
+  const demo = demoMidSeries();
+
+  it('explains spikes, Fearless future impact and denial for a pick', () => {
+    const c = tacticalCallout(demo, 'leona');
+    expect(c).toMatchObject({ kind: 'pick', team: 'home', role: 'SUP', peak: 'Early' });
+    expect(c.fearless.map((l) => l.text)).toEqual([
+      'Leaves 5 Support Engage picks for G4–G5',
+      'Burns C9 Support pocket: 2 pool picks left for G4–G5',
+      'Denies Halberd comfort SUP for the series',
+    ]);
+    expect(c.matchup).toEqual([{ tone: 'neg', text: 'Blind risk: Karma & Nami still open' }]);
+    // Alistar is Halberd's last Signature still alive at G3 BP1
+    expect(tacticalCallout(apex, 'alistar').fearless.at(-1)).toEqual({ tone: 'pos', text: "Denies Halberd's last Signature SUP for the series" });
+    expect(tacticalCallout(apex, 'vi').synergy[0].text).toBe('Adds the primary engage this comp lacks');
+  });
+
+  it('lists synergies with our picks and counters into drafted enemies', () => {
+    // C9 blue: Sejuani picked; Apex red: Smolder picked
+    let s = playGame(fresh(), 0, ['kalista', 'rumble', 'azir', 'skarner', 'rell', 'aurora', 'sejuani', 'smolder', 'jinx']);
+    s = act(s, 'ksante'); // BP2
+    const c = tacticalCallout(s, 'orianna'); // BP3 on the clock
+    expect(c.kind).toBe('pick');
+    expect(c.synergy[0]).toEqual({ tone: 'pos', text: 'Pairs with Sejuani' });
+    const v = tacticalCallout(s, 'varus');
+    expect(v.matchup[0]).toEqual({ tone: 'pos', text: 'Punishes Smolder weak early lane' });
+    const t = tacticalCallout(s, 'thresh');
+    expect(t.matchup.some((l) => l.text === 'Punishes Smolder weak early lane')).toBe(true);
+    // Ban-phase perspective and mode-dependent Fearless lines
+    const ban = tacticalCallout(fresh(), 'azir');
+    expect(ban.kind).toBe('ban');
+    expect(ban.fearless[0].text).toBe('Bans never lock: Azir stays open for G2–G5');
+    expect(tacticalCallout(setMode(demo, 'standard'), 'leona').fearless).toEqual([{ tone: 'info', text: 'Standard draft: no Fearless cost' }]);
+    const last = setActive(setFormat(fresh(), 3), 2);
+    expect(tacticalCallout(last, 'leona').fearless[0].text).toMatch(/Final game/);
+    expect(tacticalCallout(autoFill(apex), 'leona').kind).toBe('done');
+  });
+
+  it('tracks cumulative Bo5 lockout 10 → 50 and names the role that runs dry first', () => {
+    const a = seriesAttrition(demo);
+    expect(a.max).toBe(50);
+    expect(a.games.map((g) => [g.locked, g.status])).toEqual([[10, 'done'], [20, 'done'], [27, 'live'], [37, 'projected'], [47, 'projected']]);
+    const full = seriesAttrition(autoFill(apex));
+    expect(full.games.map((g) => g.locked)).toEqual([10, 20, 30, 40, 50]);
+    expect(a.critical).toMatchObject({ team: 'home', role: 'TOP', alive: 1, emptyBy: 5, severity: 'critical' });
+    expect(a.roles).toHaveLength(10);
+    expect(seriesAttrition(setMode(demo, 'soft')).max).toBe(25);
+    const std = seriesAttrition(setMode(demo, 'standard'));
+    expect(std.games.every((g) => g.locked === 0)).toBe(true);
+    expect(std.critical).toBeNull();
+  });
+});
+
+// ── 9. Data & CSS hygiene ───────────────────────────────────────────────────
 
 describe('dataset and anti-AI-slop CSS hygiene', () => {
   it('ships 65+ champions with complete, consistent coaching metadata', () => {

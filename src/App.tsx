@@ -29,7 +29,8 @@ import {
   teamOnSide,
   undo,
 } from './engine/draft';
-import { autoFill, depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend, recommendNextSlot } from './engine/macro';
+import { autoFill, depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend, recommendNextSlot, seriesAttrition, tacticalCallout } from './engine/macro';
+import { applyScoutProfile } from './engine/importer';
 import { ROLES, type FearlessMode, type Role, type Side } from './engine/types';
 import { useSeries } from './state';
 
@@ -75,6 +76,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const awayPools = useMemo(() => poolStatus(series, 'away'), [series]);
   const pinch = useMemo(() => pinchBanTargets(series, 'away', 6), [series]);
   const ranks = useMemo(() => new Map(recs.map((r, i) => [r.champ, i + 1])), [recs]);
+  const attrition = useMemo(() => seriesAttrition(series), [series]);
+  const callout = useCallback((id: string) => tacticalCallout(series, id), [series]);
 
   const tiles: TileInfo[] = useMemo(() => {
     const relevant = step?.kind === 'ban' ? other(actor) : actor;
@@ -239,9 +242,15 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             </option>
           ))}
         </select>
-        <span className="synthetic" title={demo ? `${SYNTHETIC_NOTICE} Opened with ?demo=mid: Game 3 auto-played through RP4; edits are not saved.` : SYNTHETIC_NOTICE}>
-          {demo ? 'Synthetic demo · not saved' : 'Synthetic scrim data'}
-        </span>
+        {series.away.source ? (
+          <span className="synthetic" title={`${series.away.name} scouting profile built from imported match data (${series.away.source.label}). Cloud9 and draft state are unchanged.`}>
+            Imported · {series.away.source.label}
+          </span>
+        ) : (
+          <span className="synthetic" title={demo ? `${SYNTHETIC_NOTICE} Opened with ?demo=mid: Game 3 auto-played through RP4; edits are not saved.` : SYNTHETIC_NOTICE}>
+            {demo ? 'Synthetic demo · not saved' : 'Synthetic scrim data'}
+          </span>
+        )}
         <span className="spacer" />
         <span className="label seg-label">Fearless</span>
         <div className="seg" role="group" aria-label="Fearless mode">
@@ -268,7 +277,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         <button className="tbtn" onClick={() => run(undo)} disabled={g.actions.length === 0} title="Undo last draft step (Z)">
           <Undo2 size={13} /> Undo <span className="kbd">Z</span>
         </button>
-        <button className="tbtn" onClick={() => setJsonOpen(true)} title="Copy or import series JSON">
+        <button className="tbtn" onClick={() => setJsonOpen(true)} title="Series JSON export/import, and match-data import (GRID JSON / Pro CSV)">
           <Braces size={13} /> JSON
         </button>
         <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
@@ -309,6 +318,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             lockedCount={lockedCount}
             openCount={openCount}
             teamTag={tagOf}
+            callout={callout}
           />
           <Workbench
             series={series}
@@ -319,6 +329,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             alerts={alerts}
             oppPools={awayPools}
             pinch={pinch}
+            attrition={attrition}
             canBanNow={canBanNow}
             onLock={lock}
             onSaveBranch={(label) => run((s) => saveBranch(s, label), 'Branch saved')}
@@ -346,6 +357,13 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             setSeries(s);
             setJsonOpen(false);
             flash('Series imported');
+          }}
+          onScout={(profile) => {
+            const ok = run((s) => applyScoutProfile(s, profile), `Scouting profile loaded: ${profile.tag} · ${profile.source?.label ?? 'imported'}`);
+            if (ok) {
+              setJsonOpen(false);
+              setTab('scout');
+            }
           }}
           flash={flash}
         />

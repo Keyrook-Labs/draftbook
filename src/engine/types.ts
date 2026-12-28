@@ -106,6 +106,8 @@ export interface TeamProfile {
   roster: Player[];
   bans: { blue: BanTendency[]; red: BanTendency[] };
   macro: MacroDNA;
+  /** Set when the profile was built from imported match data instead of a preset. */
+  source?: { kind: 'pro-csv' | 'grid-json'; games: number; label: string };
 }
 
 export type RoleMap = Partial<Record<Role, string>>;

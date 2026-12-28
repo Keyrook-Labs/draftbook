@@ -2,3 +2,7 @@ node_modules
 dist
 *.log
 .DS_Store
+
+# JetBrains: share run configurations only
+.idea/*
+!.idea/runConfigurations/
