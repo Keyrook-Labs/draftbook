@@ -1,5 +1,5 @@
 import { CHAMPIONS, champ } from '../data/champions';
-import { fearlessLocks, isComplete, setActive, setMode, teamProfile } from './draft';
+import { fearlessLocks, isComplete, setActive, teamProfile } from './draft';
 import { autoFill } from './macro';
 import { ROLES, type FearlessMode, type Role, type Series, type TeamKey } from './types';
 
@@ -65,7 +65,8 @@ export interface CliffForecast {
 
 /** Every unfinished game, in order, played out with the coach's #1 pick or ban under `mode`. */
 export function projectSeries(series: Series, mode: FearlessMode): Series {
-  let s = setMode(series, mode);
+  // A forecast, not a mode switch: picks already made stand even where `setMode` would refuse.
+  let s: Series = { ...series, mode };
   if (mode === 'standard') return s;
   for (let gi = 0; gi < s.games.length; gi++) {
     if (!isComplete(s.games[gi])) s = autoFill(setActive(s, gi));

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildPreset, demoMidSeries, PRESETS } from './data/presets';
-import { fromJSON, toJSON } from './engine/draft';
+import { FearlessConflictError, fromJSON, toJSON } from './engine/draft';
 import { decodeShare, shareCodeFrom } from './engine/shareLink';
 import type { Series } from './engine/types';
 
@@ -66,6 +66,8 @@ export function useSeries() {
   const [shared, setShared] = useState(init.shared);
   const [linkError, setLinkError] = useState(init.linkError);
   const [toast, setToast] = useState<Toast | null>(null);
+  /** A refused mode switch or branch load. */
+  const [conflict, setConflict] = useState<FearlessConflictError | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const persist = !init.demo && !shared;
 
@@ -106,7 +108,12 @@ export function useSeries() {
         if (ok) flash(ok);
         return true;
       } catch (e) {
-        flash((e as Error).message, true);
+        if (e instanceof FearlessConflictError) {
+          // The notice replaces whatever else is floating over the desk.
+          setToast(null);
+          setLinkError(null);
+          setConflict(e);
+        } else flash((e as Error).message, true);
         return false;
       }
     },
@@ -127,6 +134,9 @@ export function useSeries() {
 
   const hasSaved = useCallback(() => localStorage.getItem(KEY) !== null, []);
   const dismissLinkError = useCallback(() => setLinkError(null), []);
+  const dismissConflict = useCallback(() => setConflict(null), []);
+  // The notice describes one board, so it goes once a draft or the mode changes.
+  useEffect(() => setConflict(null), [series.games, series.mode]);
 
-  return { series, setSeries, run, preset, loadPreset, toast, flash, demo: init.demo, shared, keepShared, hasSaved, linkError, dismissLinkError };
+  return { series, setSeries, run, preset, loadPreset, toast, flash, demo: init.demo, shared, keepShared, hasSaved, linkError, dismissLinkError, conflict, dismissConflict };
 }

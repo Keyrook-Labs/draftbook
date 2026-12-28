@@ -1,6 +1,7 @@
 import { CHAMPION_MAP, champ, isChampion } from '../data/champions';
 import {
   ROLES,
+  type ActionKind,
   type Branch,
   type DraftStep,
   type FearlessMode,
@@ -225,6 +226,110 @@ export interface ActCheck {
   reason?: string;
 }
 
+/**
+ * The earlier-game lock that forbids a move. A pick needs the champion open to
+ * the picking team, a ban needs it open to the team it denies.
+ */
+function lockOn(series: Pick<Series, 'mode' | 'games'>, gi: number, actor: TeamKey, kind: ActionKind, champId: string): LockInfo | undefined {
+  return fearlessLocks(series, gi, kind === 'pick' ? actor : other(actor)).get(champId);
+}
+
+/** A champion that a later game uses although an earlier pick locks it. */
+export interface FearlessConflict {
+  champ: string;
+  /** Game number whose pick creates the lock. */
+  lockedIn: number;
+  /** Team the champion is locked for (both teams under Hard: the one that picked it). */
+  by: TeamKey;
+  /** Later game number that picks or bans it anyway. */
+  usedIn: number;
+  kind: ActionKind;
+}
+
+/** Every move the series' Fearless mode forbids, in draft order. A series with none replays cleanly. */
+export function fearlessConflicts(series: Pick<Series, 'mode' | 'games'>): FearlessConflict[] {
+  return series.games.flatMap((g, gi) =>
+    g.actions.flatMap((champId, i) => {
+      const { side, kind } = DRAFT_SEQUENCE[i];
+      const lock = lockOn(series, gi, teamOnSide(g, side), kind, champId);
+      return lock ? [{ champ: champId, lockedIn: lock.game, by: lock.by, usedIn: g.n, kind }] : [];
+    }),
+  );
+}
+
+/**
+ * The later game that a pick of `champId` by `team` in game `gi` would make
+ * illegal, or null. Locks carry forward, so redrafting an earlier game cannot
+ * take what a later one already uses.
+ */
+export function laterUse(series: Pick<Series, 'mode' | 'games'>, gi: number, team: TeamKey, champId: string): FearlessConflict | null {
+  if (series.mode === 'standard') return null;
+  for (const g of series.games.slice(gi + 1)) {
+    const i = g.actions.indexOf(champId);
+    if (i < 0) continue;
+    const { side, kind } = DRAFT_SEQUENCE[i];
+    const actor = teamOnSide(g, side);
+    // The team that later move needs the champion to stay open for.
+    const needs = kind === 'pick' ? actor : other(actor);
+    if (series.mode === 'hard' || needs === team) return { champ: champId, lockedIn: series.games[gi].n, by: team, usedIn: g.n, kind };
+  }
+  return null;
+}
+
+/** A command refused because its result would break Fearless. The desk shows it as a notice. */
+export class FearlessConflictError extends DraftError {
+  readonly title: string;
+  readonly lines: string[];
+  readonly hint: string;
+  readonly conflicts: FearlessConflict[];
+  constructor(title: string, lines: string[], hint: string, conflicts: FearlessConflict[]) {
+    super(`${title}: ${lines.join('; ')}`);
+    this.name = 'FearlessConflictError';
+    this.title = title;
+    this.lines = lines;
+    this.hint = hint;
+    this.conflicts = conflicts;
+  }
+}
+
+const MODE_NAMES: Record<FearlessMode, string> = { hard: 'Hard Fearless', soft: 'Soft Fearless', standard: 'Standard' };
+
+const gameList = (games: Iterable<number>): string => {
+  const names = [...games].sort((a, b) => a - b).map((n) => `G${n}`);
+  return names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
+};
+
+/** "Orianna played in both G1 and G2": one line per champion, per team under Soft. */
+function describeSwitch(series: Series, conflicts: FearlessConflict[]): string[] {
+  const soft = series.mode === 'soft';
+  const rows = new Map<string, { champ: string; by: TeamKey; picked: Set<number>; banned: Set<number> }>();
+  for (const c of conflicts) {
+    const key = soft ? `${c.by}:${c.champ}` : c.champ;
+    const row = rows.get(key) ?? { champ: c.champ, by: c.by, picked: new Set<number>(), banned: new Set<number>() };
+    row.picked.add(c.lockedIn);
+    (c.kind === 'pick' ? row.picked : row.banned).add(c.usedIn);
+    rows.set(key, row);
+  }
+  return [...rows.values()].map((r) => {
+    const name = champ(r.champ).name;
+    const when = `${r.picked.size === 2 ? 'both ' : ''}${gameList(r.picked)}`;
+    const played = soft ? `${teamProfile(series, r.by).tag} played ${name} in ${when}` : `${name} played in ${when}`;
+    if (!r.banned.size) return played;
+    const banner = soft ? `${teamProfile(series, other(r.by)).tag} banned it` : 'banned';
+    return `${played}, ${banner} in ${gameList(r.banned)}`;
+  });
+}
+
+/** Why a branch for game `n` no longer fits the rest of the series. */
+function describeBranch(series: Series, n: number, conflicts: FearlessConflict[]): string[] {
+  return conflicts.map((c) => {
+    const name = champ(c.champ).name;
+    if (c.usedIn !== n) return `${name} is already ${c.kind === 'pick' ? 'picked' : 'banned'} in G${c.usedIn}`;
+    const team = series.mode === 'soft' ? ` for ${teamProfile(series, c.by).tag}` : '';
+    return `${name} is ${c.kind === 'pick' ? '' : 'banned in this branch but '}Fearless-locked${team} (picked in G${c.lockedIn})`;
+  });
+}
+
 export function canAct(series: Series, champId: string): ActCheck {
   if (!isChampion(champId)) return { ok: false, reason: `Unknown champion "${champId}"` };
   const g = activeGame(series);
@@ -232,14 +337,15 @@ export function canAct(series: Series, champId: string): ActCheck {
   if (!step) return { ok: false, reason: `Game ${g.n} draft is complete` };
   if (g.actions.includes(champId)) return { ok: false, reason: `${champ(champId).name} already used in Game ${g.n}` };
   const actor = teamOnSide(g, step.side);
-  if (step.kind === 'pick') {
-    const lock = fearlessLocks(series, series.active, actor).get(champId);
-    if (lock) return { ok: false, reason: `${champ(champId).name} is Fearless-locked (picked in G${lock.game})` };
-  } else {
-    const opp = other(actor);
-    if (isLockedFor(series, series.active, opp, champId)) {
-      return { ok: false, reason: `${champ(champId).name} is already Fearless-locked for the opponent` };
-    }
+  const lock = lockOn(series, series.active, actor, step.kind, champId);
+  if (lock) {
+    const why = step.kind === 'pick' ? `is Fearless-locked (picked in G${lock.game})` : 'is already Fearless-locked for the opponent';
+    return { ok: false, reason: `${champ(champId).name} ${why}` };
+  }
+  const later = step.kind === 'pick' ? laterUse(series, series.active, actor, champId) : null;
+  if (later) {
+    const why = `is already ${later.kind === 'pick' ? 'picked' : 'banned'} in G${later.usedIn}, so G${g.n} cannot take it`;
+    return { ok: false, reason: `${champ(champId).name} ${why}` };
   }
   return { ok: true };
 }
@@ -324,8 +430,15 @@ export function swapRoles(series: Series, side: Side, a: Role, b: Role, gi = ser
   });
 }
 
+/** Change the Fearless mode. Refused when a drafted game would break the new rules. */
 export function setMode(series: Series, mode: FearlessMode): Series {
-  return { ...series, mode };
+  const next = { ...series, mode };
+  const conflicts = fearlessConflicts(next);
+  if (conflicts.length) {
+    const hint = `Still on ${MODE_NAMES[series.mode]}. Redraft the later game to switch.`;
+    throw new FearlessConflictError(`Cannot switch to ${MODE_NAMES[mode]}`, describeSwitch(next, conflicts), hint, conflicts);
+  }
+  return next;
 }
 
 export function setFormat(series: Series, format: 3 | 5): Series {
@@ -383,7 +496,11 @@ export function saveBranch(series: Series, label: string): Series {
   return { ...series, branches: [...series.branches, branch] };
 }
 
-/** Load a branch into its game and make that game active. */
+/**
+ * Load a branch into its game and make that game active. The branch was legal
+ * when saved, but games redrafted since may have taken its champions, so the
+ * whole series is checked before anything changes.
+ */
 export function loadBranch(series: Series, id: string): Series {
   const b = series.branches.find((x) => x.id === id);
   if (!b) throw new DraftError(`Unknown branch ${id}`);
@@ -396,7 +513,20 @@ export function loadBranch(series: Series, id: string): Series {
     roles: { blue: { ...b.roles.blue }, red: { ...b.roles.red } },
     winner: null,
   }));
-  return { ...s, active: gi };
+  const next = { ...s, active: gi };
+  const title = `Cannot load “${b.label}” into G${b.game}`;
+  const conflicts = fearlessConflicts(next);
+  if (conflicts.length) {
+    const hint = 'Your series is unchanged and the branch stays saved.';
+    throw new FearlessConflictError(title, describeBranch(next, b.game, conflicts), hint, conflicts);
+  }
+  // Refuse now anything else the next reload would reject, such as a hand-edited branch.
+  try {
+    fromJSON(toJSON(next));
+  } catch (e) {
+    throw new DraftError(`${title}: ${(e as Error).message.replace('Invalid series JSON: ', '')}`);
+  }
+  return next;
 }
 
 export function deleteBranch(series: Series, id: string): Series {

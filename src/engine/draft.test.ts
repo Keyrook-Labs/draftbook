@@ -6,13 +6,16 @@ import { CLOUD9, DEMO_MID_STEPS, PRESETS, buildPreset, demoMidSeries } from '../
 import {
   DRAFT_SEQUENCE,
   DraftError,
+  FearlessConflictError,
   MAX_BRANCHES,
   act,
+  actingTeam,
   activeGame,
   canAct,
   createSeries,
   currentStep,
   deleteBranch,
+  fearlessConflicts,
   fearlessLocks,
   fromJSON,
   gamePicks,
@@ -1444,7 +1447,8 @@ describe('shareable series permalink (?s=)', () => {
     let s = setActive(playGame(fresh(5, 'soft'), 0, G1), 1);
     s = [...G2.slice(0, 6), 'orianna'].reduce(act, s);
     expect(() => buildShareLink(s, APEX_ID, HERE)).not.toThrow();
-    expect(() => buildShareLink(setMode(s, 'hard'), APEX_ID, HERE)).toThrow(/G2: Orianna is Fearless-locked/);
+    // setMode refuses this switch now, so set the mode by hand: the codec must still not trust the board.
+    expect(() => buildShareLink({ ...s, mode: 'hard' }, APEX_ID, HERE)).toThrow(/G2: Orianna is Fearless-locked/);
 
     // A branch saved before G1 was redrafted now repeats a G1 pick.
     let b = setActive(playGame(fresh(), 0, G1), 1);
@@ -1545,5 +1549,335 @@ describe('Tier-1 meta cliff forecast', () => {
         expect(cliffCall(s, forecastCliff(s)).length).toBeGreaterThan(20);
       }
     }
+  });
+});
+
+// ── 18. Fearless legality: mode switches, branch loads and redrafts ─────────
+
+/** What a reload does: the saved series must replay through the rules, byte for byte. */
+const reloads = (s: Series) => expect(fromJSON(toJSON(s))).toEqual(s);
+
+/** The notice a refused command raises. */
+function refused(command: () => unknown): FearlessConflictError {
+  try {
+    command();
+  } catch (e) {
+    expect(e).toBeInstanceOf(FearlessConflictError);
+    return e as FearlessConflictError;
+  }
+  throw new Error('the command was allowed');
+}
+
+/** `n` draft actions of game `gi`, taken from `actions`. */
+const draft = (s: Series, gi: number, actions: string[], n = actions.length) => playGame(s, gi, actions.slice(0, n));
+/** `list` with the champion at each index replaced. */
+const swap = (list: string[], edits: Record<number, string>) => list.map((id, i) => edits[i] ?? id);
+
+describe('switching to a stricter Fearless mode', () => {
+  // G1: C9 (Blue) picks Orianna, the rival picks Kai'Sa. In G2 the rival is Blue.
+  const softG1 = draft(fresh(5, 'soft'), 0, G1);
+
+  it('refuses Soft → Hard when a team picked the opponent’s earlier champion, naming champion and games', () => {
+    const s = draft(softG1, 1, swap(G2, { 6: 'orianna' }), 7);
+    const err = refused(() => setMode(s, 'hard'));
+    expect(err.title).toBe('Cannot switch to Hard Fearless');
+    expect(err.lines).toEqual(['Orianna played in both G1 and G2']);
+    expect(err.message).toBe('Cannot switch to Hard Fearless: Orianna played in both G1 and G2');
+    expect(err.hint).toBe('Still on Soft Fearless. Redraft the later game to switch.');
+    expect(err.conflicts).toEqual([{ champ: 'orianna', lockedIn: 1, usedIn: 2, kind: 'pick', by: 'home' }]);
+    expect(s.mode).toBe('soft');
+    reloads(s);
+    // This is the state v2.5 saved, and could not load again.
+    expect(() => fromJSON(toJSON({ ...s, mode: 'hard' }))).toThrow(/Orianna is Fearless-locked/);
+  });
+
+  it('lists every conflicting champion', () => {
+    const s = draft(softG1, 1, swap(G2, { 6: 'orianna', 7: 'kaisa' }), 8);
+    expect(refused(() => setMode(s, 'hard')).lines).toEqual(['Orianna played in both G1 and G2', 'Kai\'Sa played in both G1 and G2']);
+  });
+
+  it('also refuses over a ban that Hard Fearless would not allow', () => {
+    // Soft lets C9 ban its own G1 Orianna, because the rival could still pick it.
+    const s = draft(softG1, 1, ['ahri', 'orianna']);
+    const err = refused(() => setMode(s, 'hard'));
+    expect(err.lines).toEqual(['Orianna played in G1, banned in G2']);
+    expect(err.conflicts).toEqual([{ champ: 'orianna', lockedIn: 1, usedIn: 2, kind: 'ban', by: 'home' }]);
+  });
+
+  it('refuses Standard → Hard and Standard → Soft, where Soft counts each team separately', () => {
+    let s = draft(fresh(5, 'standard'), 0, G1);
+    s = draft(s, 1, swap(G2, { 6: 'kaisa' }), 7); // the rival repeats its own pick
+    s = draft(s, 2, swap(G3, { 6: 'kaisa' }), 7); // and C9 takes it in G3
+    expect(refused(() => setMode(s, 'hard')).lines).toEqual(['Kai\'Sa played in G1, G2 and G3']);
+    const soft = refused(() => setMode(s, 'soft'));
+    expect(soft.lines).toEqual(['TST played Kai\'Sa in both G1 and G2']);
+    expect(soft.hint).toBe('Still on Standard. Redraft the later game to switch.');
+  });
+
+  it('switches cleanly when nothing conflicts, and loosening never conflicts', () => {
+    const s = draft(draft(softG1, 1, G2), 2, G3);
+    const hard = setMode(s, 'hard');
+    expect(hard).toEqual({ ...s, mode: 'hard' });
+    expect(fearlessConflicts(hard)).toEqual([]);
+    reloads(hard);
+    for (const preset of PRESETS) {
+      const loose = setMode(setMode(preset.build(), 'soft'), 'standard');
+      expect(setMode(setMode(loose, 'soft'), 'hard')).toEqual(preset.build());
+    }
+  });
+
+  it('works again once the repeated pick is redrafted', () => {
+    const s = draft(softG1, 1, swap(G2, { 6: 'orianna' }), 7);
+    expect(setMode(act(undo(s), 'ahri'), 'hard').mode).toBe('hard');
+  });
+
+  it('still forecasts a Hard Fearless cliff for a Soft series that could not switch', () => {
+    const s = draft(softG1, 1, swap(G2, { 6: 'orianna' }), 7);
+    expect(forecastCliff(s).hard.mode).toBe('hard');
+    expect(tier1Cliff(s, 'hard').roles).toHaveLength(5);
+  });
+});
+
+describe('loading a What-If branch saved before an earlier game was redrafted', () => {
+  /** A G2 plan using Ahri at BP1, saved; then G2 cleared and G1 redrafted so that G1 takes Ahri. */
+  function stale(mode: Series['mode'] = 'hard'): Series {
+    let s = setActive(draft(fresh(5, mode), 0, G1), 1);
+    s = saveBranch(swap(G2, { 6: 'ahri' }).slice(0, 7).reduce(act, s), 'Old plan');
+    return draft(draft(s, 1, []), 0, swap(G1, { 6: 'ahri' }));
+  }
+
+  it('is refused with the conflicting champion and game, and changes nothing', () => {
+    const s = stale();
+    const before = toJSON(s);
+    const err = refused(() => loadBranch(s, 'br-1'));
+    expect(err.title).toBe('Cannot load “Old plan” into G2');
+    expect(err.lines).toEqual(['Ahri is Fearless-locked (picked in G1)']);
+    expect(err.hint).toBe('Your series is unchanged and the branch stays saved.');
+    expect(toJSON(s)).toBe(before);
+  });
+
+  it('leaves the saved series valid through a JSON reload and a ?s= link', () => {
+    const s = stale();
+    refused(() => loadBranch(s, 'br-1'));
+    reloads(s);
+    const link = buildShareLink(s, APEX_ID, HERE);
+    expect(link.url.length).toBeLessThan(SHARE_URL_BUDGET);
+    expect(link.droppedBranches).toEqual(['Old plan']);
+    expect(opened(codeOf(link.url)).series).toEqual({ ...s, branches: [] });
+  });
+
+  it('is refused for a ban on a champion that is locked now', () => {
+    let s = setActive(draft(fresh(), 0, G1), 1);
+    s = saveBranch(act(s, 'ahri'), 'Ban Ahri'); // BB1 in G2
+    s = draft(draft(s, 1, []), 0, swap(G1, { 6: 'ahri' }));
+    expect(refused(() => loadBranch(s, 'br-1')).lines).toEqual(['Ahri is banned in this branch but Fearless-locked (picked in G1)']);
+  });
+
+  it('is refused when an earlier-game branch would take what a later game now uses', () => {
+    let s = saveBranch(draft(fresh(), 0, G1), 'G1 plan');
+    s = draft(s, 0, swap(G1, { 6: 'ahri' })); // Orianna is free again
+    s = draft(s, 1, swap(G2, { 6: 'orianna' }), 7); // and G2 takes it
+    expect(refused(() => loadBranch(s, 'br-1')).lines).toEqual(['Orianna is already picked in G2']);
+    reloads(s);
+  });
+
+  it('follows the mode: Soft refuses only a team repeating its own pick', () => {
+    // In G1 C9 takes Ahri, but the G2 plan gives Ahri to the rival, which Soft allows.
+    expect(activeGame(loadBranch(stale('soft'), 'br-1')).actions[6]).toBe('ahri');
+    // The same G1 Ahri for C9 does block a G2 plan where C9 takes her again.
+    let s = setActive(draft(fresh(5, 'soft'), 0, G1), 1);
+    s = saveBranch(swap(G2, { 7: 'ahri' }).slice(0, 8).reduce(act, s), 'C9 Ahri');
+    s = draft(draft(s, 1, []), 0, swap(G1, { 6: 'ahri' }));
+    expect(refused(() => loadBranch(s, 'br-1')).lines).toEqual(['Ahri is Fearless-locked for C9 (picked in G1)']);
+  });
+
+  it('refuses a hand-edited branch that would not survive a reload', () => {
+    const raw = JSON.parse(toJSON(saveBranch(buildPreset(APEX_ID), 'Edited')));
+    raw.branches[0].actions.push('kalista'); // already banned at BB1
+    const s = fromJSON(JSON.stringify(raw));
+    expect(() => loadBranch(s, 'br-1')).toThrow('Cannot load “Edited” into G3: game 3: Kalista already used in Game 3');
+  });
+
+  it('still loads a branch that does not conflict', () => {
+    let s = setActive(draft(fresh(), 0, G1), 1);
+    s = saveBranch(G2.slice(0, 7).reduce(act, s), 'Fine');
+    s = draft(draft(s, 1, []), 0, swap(G1, { 6: 'ahri' }));
+    const loaded = loadBranch(s, 'br-1');
+    expect(activeGame(loaded).actions).toEqual(G2.slice(0, 7));
+    reloads(loaded);
+  });
+});
+
+describe('redrafting an earlier game cannot orphan a later one', () => {
+  /** G1 and G2 drafted, then G1 wound back to BP1. */
+  function redraft(mode: Series['mode'] = 'hard'): Series {
+    let s = draft(draft(fresh(5, mode), 0, G1), 1, G2);
+    s = setActive(s, 0);
+    while (activeGame(s).actions.length > 6) s = undo(s);
+    return s;
+  }
+
+  it('refuses a G1 pick that G2 already uses, and says where', () => {
+    const s = redraft();
+    expect(canAct(s, 'ahri')).toEqual({ ok: false, reason: 'Ahri is already picked in G2, so G1 cannot take it' });
+    expect(canAct(s, 'hwei').reason).toBe('Hwei is already banned in G2, so G1 cannot take it');
+    expect(() => act(s, 'ahri')).toThrow(DraftError);
+    expect(canAct(redraft('standard'), 'ahri').ok).toBe(true);
+  });
+
+  it('under Soft Fearless blocks only what the later move needs open', () => {
+    const s = redraft('soft'); // BP1 is C9. In G2 C9 picked Ahri; the rival picked Wukong and Xayah.
+    expect(canAct(s, 'ahri').ok).toBe(false);
+    expect(canAct(s, 'ezreal').reason).toBe('Ezreal is already banned in G2, so G1 cannot take it'); // the rival's ban
+    const rp1 = act(s, 'wukong'); // the rival's G2 pick is C9's to take
+    expect(canAct(rp1, 'ahri').ok).toBe(true);
+    expect(canAct(rp1, 'xayah').ok).toBe(false);
+    reloads(act(rp1, 'ahri'));
+  });
+
+  it('keeps those champions out of the coach’s picks, so Play out stays legal', () => {
+    const s = redraft();
+    const later = new Set(gamePicks(s.games[1]).blue.concat(gamePicks(s.games[1]).red));
+    expect(recommend(s, CHAMPIONS.length).filter((r) => later.has(r.champ))).toEqual([]);
+    const done = autoFill(s);
+    expect(isComplete(activeGame(done))).toBe(true);
+    reloads(done);
+  });
+});
+
+describe('no series command can leave a state that will not load', () => {
+  /** Seeded, so a failure replays exactly. */
+  const random = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+
+  it('survives 2,400 random commands across mode, format, game, branch and draft changes', () => {
+    const done: Record<string, number> = {};
+    for (let seed = 1; seed <= 6; seed++) {
+      const pick = random(seed * 7919);
+      const one = <T>(list: readonly T[]) => list[pick(list.length)];
+      // A small champion pool forces repeats across games.
+      const pool = [...G1, ...G2].filter((id, i, all) => all.indexOf(id) === i);
+      const commands: [string, number, (s: Series) => Series][] = [
+        ['act', 10, (s) => act(s, one(pool))],
+        // Drafting what a saved branch uses is what turns that branch stale.
+        ['poach', 6, (s) => act(s, one(one(s.branches)?.actions ?? pool))],
+        ['clear', 2, (s) => { while (activeGame(s).actions.length) s = undo(s); return s; }],
+        ['step', 3, autoStep],
+        ['undo', 6, undo],
+        ['game', 3, (s) => setActive(s, pick(s.games.length))],
+        ['mode', 5, (s) => setMode(s, one(['hard', 'soft', 'standard'] as const))],
+        ['format', 1, (s) => setFormat(s, one([3, 5] as const))],
+        ['sides', 1, swapSides],
+        ['roles', 1, (s) => swapRoles(s, one(['blue', 'red'] as const), one(ROLES), one(ROLES))],
+        ['save', 3, (s) => saveBranch(s, 'plan')],
+        ['load', 6, (s) => loadBranch(s, one(s.branches)?.id ?? '')],
+        ['delete', 2, (s) => deleteBranch(s, one(s.branches)?.id ?? '')],
+      ];
+      const deck = commands.flatMap(([name, weight, run]) => Array.from({ length: weight }, () => [name, run] as const));
+      let s = fresh(5, 'standard');
+      for (let i = 0; i < 400; i++) {
+        const [name, run] = one(deck);
+        try {
+          s = run(s);
+        } catch (e) {
+          expect(e).toBeInstanceOf(DraftError);
+          if (e instanceof FearlessConflictError) done[`refused ${name}`] = (done[`refused ${name}`] ?? 0) + 1;
+          continue;
+        }
+        done[name] = (done[name] ?? 0) + 1;
+        expect(fearlessConflicts(s), `seed ${seed}, command ${i} (${name})`).toEqual([]);
+        reloads(s);
+      }
+    }
+    // The run has to have exercised the guarded paths, not just avoided them.
+    for (const k of ['mode', 'load', 'act', 'refused mode', 'refused load']) expect(done[k] ?? 0, k).toBeGreaterThan(0);
+  });
+});
+
+// ── 19. Silver Scrapes: the Game 5 preset ──────────────────────────────────
+
+describe('Silver Scrapes preset: C9 vs Ironclad, Game 5 at 2–2', () => {
+  const ID = 'c9-vs-icl-bo5-g5';
+  const g5 = buildPreset(ID);
+  const offRole = (s: Series, gi: number) =>
+    (['blue', 'red'] as const).flatMap((side) => Object.entries(s.games[gi].roles[side]).filter(([role, id]) => !champ(id).roles.includes(role as (typeof ROLES)[number])));
+
+  it('is in the preset selector, appended to the share-link table', () => {
+    expect(PRESETS.find((p) => p.id === ID)?.label).toBe('C9 vs Ironclad — Bo5 G5 Decider');
+    expect(SHARE_PRESETS.indexOf(ID)).toBe(3); // earlier v1 links keep their preset indexes
+  });
+
+  it('opens on G5 BP1 at 2–2 with 40 of 71 champions Hard-Fearless locked', () => {
+    expect([g5.format, g5.mode, g5.active]).toEqual([5, 'hard', 4]);
+    expect(seriesScore(g5)).toEqual({ home: 2, away: 2 });
+    expect([currentStep(activeGame(g5))?.label, actingTeam(g5)]).toEqual(['BP1', 'home']);
+    for (const team of ['home', 'away'] as const) expect(fearlessLocks(g5, 4, team).size).toBe(40);
+    expect(CHAMPIONS).toHaveLength(71);
+  });
+
+  it('replays Games 1–4 as complete, legal drafts with every pick on role', () => {
+    const picked = (n: number) => new Set(g5.games.slice(0, n).flatMap((g) => [...gamePicks(g).blue, ...gamePicks(g).red])).size;
+    expect(g5.games.slice(0, 4).every(isComplete)).toBe(true);
+    expect([1, 2, 3, 4].map(picked)).toEqual([10, 20, 30, 40]);
+    for (let gi = 0; gi < 4; gi++) expect(offRole(g5, gi)).toEqual([]);
+    expect(fearlessConflicts(g5)).toEqual([]);
+    reloads(g5);
+    expect(buildPreset(ID)).toEqual(g5);
+  });
+
+  it('leaves all ten role pools CRITICAL at 0 or 1, with the coach call to match', () => {
+    const v = analyzePoolSurvival(g5, g5.away);
+    expect(v).toMatchObject({ game: 5, horizon: 'final' });
+    expect(v.home.map((r) => r.left.length)).toEqual([1, 1, 0, 1, 1]);
+    expect(v.away.map((r) => r.left.length)).toEqual([0, 0, 1, 0, 1]);
+    expect([...v.home, ...v.away].every((r) => r.status === 'CRITICAL')).toBe(true);
+    expect(v.alert).toBe('CRITICAL · Rivet (ICL TOP) has no sig/comfort pick left for G5. Aim the pinch ban at Cinder: Galio.');
+    expect(v.guard).toMatchObject({ role: 'MID', left: [] });
+    // An empty pool is reported as empty, not as something a ban could still squeeze.
+    const alerts = depletionAlerts(g5).map((a) => a.text);
+    expect(alerts).toContain('Blue Mid (C9) comfort pool is empty — plan a flex or off-pool pick');
+    // Rivet has only the Pocket Sion, which pool survival does not count.
+    expect(alerts[0]).toBe('Red Top has no sig/comfort pick, only pocket Sion');
+  });
+
+  it('forecasts the Tier-1 cliff: BOT ran out at G3 and Galio is the only Tier-1 left', () => {
+    const locks = fearlessLocks(g5, 4, 'home');
+    expect(CHAMPIONS.filter((c) => c.tier === 1 && !locks.has(c.id)).map((c) => c.id)).toEqual(['galio']);
+    expect(recommend(g5, 1)[0].champ).toBe('galio');
+    const f = forecastCliff(g5);
+    expect(Object.fromEntries(f.hard.roles.map((r) => [r.role, r.cells.map((c) => c.open.length)]))).toEqual({
+      TOP: [11, 9, 6, 2, 0], JGL: [11, 8, 4, 2, 0], MID: [8, 6, 3, 1, 1], BOT: [4, 2, 0, 0, 0], SUP: [8, 6, 4, 2, 1],
+    });
+    expect(f.hard.roles.map((r) => r.cliffAt)).toEqual([5, 5, 4, 3, 5]);
+    expect(f.hard.roles.every((r) => r.cells.every((c) => !c.projected))).toBe(true); // all from finished games
+    expect(f.soft.first).toBeNull();
+    expect(cliffCall(g5, f)).toBe('CLIFF G3 · BOT hits the Tier-1 cliff first under Hard Fearless: no Tier-1 left in G3. Soft Fearless: no cliff through G5.');
+  });
+
+  it('copies as a ?s= link under 2,000 characters, for the desk and the stage sheet', () => {
+    for (const route of ['desk', 'sheet'] as const) {
+      const link = buildShareLink(g5, ID, HERE, route);
+      expect(link.url.length).toBeLessThan(SHARE_URL_BUDGET);
+      expect([link.notesTrimmed, link.droppedBranches]).toEqual([false, []]);
+      const back = opened(codeOf(link.url));
+      expect(back.preset).toBe(ID);
+      expect(back.series).toEqual(g5);
+    }
+  });
+
+  it('gives the stage sheet its G5 ban list and writes a Discord brief', () => {
+    const list = sheetPinchBans(g5, analyzePoolSurvival(g5, g5.away));
+    expect(list.game).toBe(5);
+    expect(list.lead).toMatchObject({ champ: 'galio', player: 'Cinder' });
+    expect(list.rest.map((p) => p.champ)).toContain('bard');
+    const brief = formatDiscordBrief(g5);
+    expect(brief).toContain('**Hard Fearless** · **40/71 locked** · Series C9 2–2 ICL · BP1: C9 to pick');
+    expect(brief.length).toBeLessThanOrEqual(DISCORD_LIMIT);
+  });
+
+  it('plays out Game 5 legally with every pick still on role', () => {
+    const done = autoFill(g5);
+    expect(isComplete(activeGame(done))).toBe(true);
+    expect(offRole(done, 4)).toEqual([]);
+    reloads(done);
   });
 });

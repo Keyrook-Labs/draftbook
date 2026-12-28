@@ -8,6 +8,7 @@ import {
   currentStep,
   fearlessLocks,
   gamePicks,
+  laterUse,
   other,
   sideOfTeam,
   teamOnSide,
@@ -379,8 +380,16 @@ export function depletionAlerts(series: Series, gi = series.active): DepletionAl
       const S = side === 'blue' ? 'Blue' : 'Red';
       const who = `${S} ${ROLE_NAMES[rp.role]}`;
       const sigComfort = rp.entries.filter((e) => e.state === 'open' && e.tier !== 'Pocket').length;
+      const mine = team === 'home' ? ` (${teamProfile(series, team).tag})` : '';
       let text: string;
-      if (team === 'away') {
+      if (rp.open === 0) {
+        // Nothing left to ban or secure.
+        text = `${who}${mine} comfort pool is empty — ${team === 'away' ? 'forced off-meta, no ban needed' : 'plan a flex or off-pool pick'}`;
+      } else if (sigComfort === 0) {
+        // Pool survival counts this as 0 left, so do not call a pocket pick comfort.
+        const pockets = rp.entries.filter((e) => e.state === 'open').map((e) => champ(e.champ).name).join(', ');
+        text = `${who}${mine} has no sig/comfort pick, only pocket ${pockets}`;
+      } else if (team === 'away') {
         if (bansLeft) {
           text = `${who} comfort pool down to ${rp.open} pick${rp.open === 1 ? '' : 's'} — pinch ban on ${side === 'red' ? 'B4/B5' : 'R4/R5'} forces off-meta`;
         } else {
@@ -500,7 +509,7 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
     const myTags = new Set(mine.flatMap((id) => champ(id).tags));
     const myPool = poolStatus(series, actor);
     for (const c of CHAMPIONS) {
-      if (used.has(c.id) || myLocks.has(c.id)) continue;
+      if (used.has(c.id) || myLocks.has(c.id) || laterUse(series, series.active, actor, c.id)) continue;
       const role = c.roles.find((r) => myOpen.includes(r));
       if (!role) continue;
       const reasons: Reason[] = [];

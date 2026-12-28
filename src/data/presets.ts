@@ -99,6 +99,27 @@ const VANGUARD_FIVE: TeamProfile = {
   ),
 };
 
+const IRONCLAD: TeamProfile = {
+  key: 'away',
+  name: 'Ironclad',
+  tag: 'ICL',
+  roster: [
+    player('Rivet', 'TOP', [['ksante', 'S', 16, 63], ['ornn', 'S', 12, 58], ['rumble', 'C', 10, 60], ['gnar', 'C', 9, 56], ['gragas', 'C', 6, 50], ['sion', 'P', 3, 67]]),
+    player('Harrow', 'JGL', [['skarner', 'S', 15, 67], ['wukong', 'S', 13, 62], ['xinzhao', 'C', 9, 56], ['leesin', 'C', 8, 50], ['nocturne', 'C', 6, 67], ['elise', 'P', 3, 33]]),
+    player('Cinder', 'MID', [['taliyah', 'S', 15, 67], ['azir', 'S', 13, 62], ['aurora', 'C', 9, 56], ['hwei', 'C', 8, 62], ['galio', 'C', 7, 57], ['leblanc', 'P', 3, 67]]),
+    player('Quarrel', 'BOT', [['kalista', 'S', 17, 65], ['kaisa', 'S', 14, 57], ['xayah', 'C', 9, 56], ['jhin', 'C', 7, 57], ['zeri', 'C', 6, 50], ['lucian', 'P', 3, 33]]),
+    player('Gantry', 'SUP', [['nautilus', 'S', 16, 62], ['renata', 'S', 11, 64], ['leona', 'C', 9, 55], ['karma', 'C', 7, 57], ['bard', 'C', 5, 60], ['lulu', 'P', 2, 50]]),
+  ],
+  bans: {
+    blue: [{ champ: 'azir', rate: 54 }, { champ: 'orianna', rate: 46 }, { champ: 'vi', rate: 33 }],
+    red: [{ champ: 'kalista', rate: 49 }, { champ: 'rumble', rate: 43 }, { champ: 'rakan', rate: 36 }],
+  },
+  macro: dna(
+    { grubsPrio: 57, firstDrakePrio: 63, laneSwap: 14, jgPathTop: 41, heraldToTower: 66 },
+    ['Cinder roams bot off the first reset when Galio is up', 'Stacks drakes and fights late: weakest before 14:00'],
+  ),
+};
+
 const NORTHWIND: TeamProfile = {
   key: 'away',
   name: 'Northwind Academy',
@@ -188,6 +209,56 @@ function sandboxSeries(): Series {
   });
 }
 
+/**
+ * Game 5 at 2–2. Games 1–4 used 40 different champions, so Hard Fearless has
+ * locked 40 of 71 and Galio is the only Tier-1 pick left.
+ */
+function silverScrapesSeries(): Series {
+  let s = createSeries({
+    id: 'c9-vs-icl-bo5-g5',
+    title: 'Cloud9 vs Ironclad',
+    subtitle: 'Silver Scrapes · Bo5 Game 5 decider at 2–2 · Hard Fearless',
+    format: 5,
+    mode: 'hard',
+    home: CLOUD9,
+    away: IRONCLAD,
+    firstBlue: 'home',
+    notes:
+      'Silver Scrapes, 2–2: open on Galio, the last Tier-1 and Cinder’s last Comfort mid. Take whichever of Renekton or Viego survives their double pick, hold BB4 for Bard, and fight before 14:00.',
+  });
+  // Game 1 — C9 Blue. C9 win.
+  s = playGame(s, 0, [
+    'kalista', 'azir', 'rumble', 'vi', 'ksante', 'rell',
+    'orianna', 'kaisa', 'xinzhao', 'sejuani', 'varus', 'taliyah',
+    'alistar', 'leona', 'jax', 'renata',
+    'nautilus', 'rakan', 'aatrox', 'gnar',
+  ], 'home');
+  // Game 2 — C9 Red. Ironclad win.
+  s = playGame(s, 1, [
+    'ambessa', 'aurora', 'maokai', 'wukong', 'jarvan', 'jinx',
+    'kalista', 'vi', 'azir', 'skarner', 'rumble', 'ezreal',
+    'braum', 'renata', 'alistar', 'gragas',
+    'ksante', 'hwei', 'leona', 'rell',
+  ], 'away');
+  // Game 3 — C9 Blue. C9 win.
+  s = playGame(s, 2, [
+    'gragas', 'jax', 'zeri', 'aphelios', 'karma', 'jarvan',
+    'ahri', 'xayah', 'wukong', 'maokai', 'jinx', 'aurora',
+    'braum', 'leesin', 'syndra', 'viktor',
+    'renata', 'alistar', 'ambessa', 'ornn',
+  ], 'home');
+  // Game 4 — C9 Red. Ironclad win, 2–2.
+  s = playGame(s, 3, [
+    'renekton', 'lucian', 'viego', 'bard', 'thresh', 'jayce',
+    'zeri', 'jarvan', 'syndra', 'leesin', 'viktor', 'aphelios',
+    'galio', 'ashe', 'nocturne', 'camille',
+    'braum', 'karma', 'gragas', 'jax',
+  ], 'away');
+  // Game 5 — C9 Blue, live: Phase-1 bans done, C9 on the clock for BP1.
+  s = playGame(s, 4, ['jhin', 'sylas', 'nocturne', 'poppy', 'yone', 'jayce']);
+  return setActive(s, 4);
+}
+
 export interface Preset {
   id: string;
   label: string;
@@ -198,6 +269,8 @@ export const PRESETS: Preset[] = [
   { id: 'c9-vs-apx-bo5', label: 'C9 Blue vs Apex Legion — Bo5 G3 live', build: apexSeries },
   { id: 'c9-vs-vg5-bo3', label: 'C9 Red vs Vanguard Five — Bo3 G2 prep', build: vanguardSeries },
   { id: 'sandbox-bo5', label: 'Clean Slate Bo5 Scrim Sandbox', build: sandboxSeries },
+  // Append only: share links store a preset by its position in SHARE_PRESETS.
+  { id: 'c9-vs-icl-bo5-g5', label: 'C9 vs Ironclad — Bo5 G5 Decider', build: silverScrapesSeries },
 ];
 
 export function buildPreset(id: string): Series {

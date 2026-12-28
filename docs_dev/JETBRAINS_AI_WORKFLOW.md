@@ -1,15 +1,15 @@
 # JetBrains tooling and AI workflow
 
 This file records what is configured in the repository for JetBrains IDEs and
-JetBrains AI agents. It only describes things that exist in the repo. The
-author's own session notes go in the placeholder section at the end.
+JetBrains AI agents, and how the project is built and checked. It only describes
+things that exist in the repo or in the work behind it.
 
 ## What is in the repository
 
 | File | Purpose |
 |---|---|
 | `.idea/runConfigurations/Dev_Server.xml` | npm run configuration for `npm run dev` (Vite dev server) |
-| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 99 tests) |
+| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 126 tests) |
 | `.idea/runConfigurations/Build_Pages.xml` | npm run configuration for `npm run build:pages` (GitHub Pages bundle in `docs/`) |
 | `.junie/guidelines.md` | Project guidelines that Junie reads before working: architecture, invariants, CSS rules, test commands |
 
@@ -42,15 +42,45 @@ README.
 - Series attrition (`seriesAttrition`): cumulative lockout per game and the
   first role pool to run dry.
 
-## Author session notes (fill in before submission)
+## v2.6 changes covered by tests
 
-<!--
-Replace this block with your own notes. Only describe sessions that actually
-happened. Suggested points:
-- Which JetBrains IDE and version (WebStorm / IntelliJ IDEA / JetBrains Air)
-- Which AI features were used (Junie, AI Assistant chat, completion) and for which tasks
-- A concrete example: prompt, what the agent changed, what you kept or rewrote
-- How you verified the result (run configuration, test, screenshot)
--->
+- Legality guards (`setMode`, `loadBranch`, `act` in `src/engine/draft.ts`):
+  refusals name the champion and game, the refused series is unchanged, and it
+  reloads from JSON and `?s=`.
+- A seeded run of 2,400 random series commands asserts that the series reloads
+  after every command that succeeds.
+- The Game 5 preset: 40 locks, legal Games 1–4, pool survival, Tier-1 cliff,
+  share link, Discord brief, Play out, and a server render of its stage sheet.
 
-_TODO (author): add JetBrains Air / WebStorm session notes here._
+## Author session notes
+
+The repository holds no IDE logs or Junie transcripts, so these notes claim no
+IDE version and no JetBrains AI session.
+
+### Working loop
+
+1. Change behaviour in `src/engine/` first. It has no React or browser globals,
+   and a test fails if that changes.
+2. Cover it with a Vitest spec in `src/engine/draft.test.ts`.
+3. Run `npm run typecheck && npm test && npm run build && npm run build:pages`,
+   then `npm audit --omit=dev`.
+4. Check the production build in a browser at 1280×800, starting from `?demo=mid`
+   or a preset so the state is the same every time.
+
+The Dev Server, Run Tests and Build Pages run configurations call the same
+`package.json` scripts, so the IDE's Run widget and a terminal behave alike.
+
+### v2.6 session
+
+v2.6 was written by an AI coding agent (Kiro CLI) working in a terminal, not by
+Junie and not inside a JetBrains IDE. The agent read `.junie/guidelines.md` for
+the project's rules.
+
+- Each legality bug was reproduced in a throwaway test before the fix: every case
+  produced a series that `fromJSON` rejected. The same method turned up a third
+  path, redrafting an earlier game.
+- A throwaway probe of the new preset showed **Play out** putting a mid laner in
+  Bot. The preset's bans were changed and a test now checks every role.
+- Driving the built `docs/` bundle in headless Chrome caught what the tests had
+  not: the first conflict notice covered the game tabs, and an alert called a
+  Pocket-only pool "comfort".

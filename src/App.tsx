@@ -2,6 +2,7 @@ import { Braces, Printer, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { BriefButton } from './components/BriefButton';
 import { ChampionPool, type TileInfo } from './components/ChampionPool';
+import { ConflictNotice } from './components/ConflictNotice';
 import { SeriesBar } from './components/SeriesBar';
 import { SideColumn } from './components/SideColumn';
 import { Sheet } from './components/Sheet';
@@ -20,6 +21,7 @@ import {
   currentStep,
   deleteBranch,
   fearlessLocks,
+  laterUse,
   loadBranch,
   lockProvenance,
   other,
@@ -69,7 +71,7 @@ export default function App() {
 }
 
 function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
-  const { series, run, preset, loadPreset, toast, setSeries, flash, demo, shared, keepShared, hasSaved } = store;
+  const { series, run, preset, loadPreset, toast, setSeries, flash, demo, shared, keepShared, hasSaved, conflict, dismissConflict } = store;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | null>(null);
   const [choice, setChoice] = useState<HighlightChoice | null>(null);
@@ -107,6 +109,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         if (g.actions.includes(c.id)) return { c, state: 'used', usedAs: stepLabelOf(g, c.id) ?? '' };
         const lock = locks.has(c.id) ? lockProvenance(series, series.active, relevant, c.id) : null;
         if (lock) return { c, state: 'locked', lock };
+        const later = step?.kind === 'pick' ? laterUse(series, series.active, actor, c.id) : null;
+        if (later) return { c, state: 'used', usedAs: `IN G${later.usedIn}`, note: `${c.name} — already ${later.kind === 'pick' ? 'picked' : 'banned'} in G${later.usedIn}, so G${g.n} cannot take it` };
         const pp = series.mode === 'soft' ? priorPick(series, series.active, c.id) : null;
         return { c, state: step ? 'open' : 'used', softLock: pp ?? undefined, usedAs: step ? undefined : '—' };
       });
@@ -225,6 +229,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
       if (e.key === 'Escape') {
         setQuery('');
         setSwapSel(null);
+        dismissConflict();
         searchRef.current?.blur();
         if (onControl) t.blur();
         return;
@@ -265,7 +270,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, setHl, actionable, tiles, lock, run, jsonOpen, stepNext]);
+  }, [hl, setHl, actionable, tiles, lock, run, jsonOpen, stepNext, dismissConflict]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
 
@@ -431,6 +436,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           flash={flash}
         />
       )}
+      {conflict && <ConflictNotice notice={conflict} onDismiss={dismissConflict} />}
       {toast && <div className={`toast${toast.err ? ' err' : ''}`} role="status">{toast.text}</div>}
     </div>
   );

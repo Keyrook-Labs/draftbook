@@ -11,11 +11,15 @@ Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Sco
 
 ![Tier-1 meta cliff matrix: Hard Fearless beside Soft Fearless for Cloud9 and Apex Legion, counting the Tier-1 champions still unlocked per role from Game 1 to Game 5, with Support flagged CLIFF G4 and Mid CLIFF G5 under Hard Fearless](docs_dev/screenshot-cliff.png)
 
+| Silver Scrapes · Game 5 with 40 champions locked | Soft → Hard refused |
+|---|---|
+| ![Game 5 preset, C9 vs Ironclad at 2–2: 40 champions locked in the pool grid, every role pool on both teams marked CRITICAL, and the coach call to pinch-ban Galio](docs_dev/screenshot-g5.png) | ![A notice reading Cannot switch to Hard Fearless: Orianna played in both G1 and G2, over a Soft Fearless board that has not changed](docs_dev/screenshot-guard.png) |
+
 | Scout · APX dossier | A4 landscape stage sheet |
 |---|---|
 | ![Scout tab: the Pool Survival strip for both teams above Apex Legion comfort pools, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable A4 stage sheet: lockouts for Games 1 to 5, the current draft, pinch bans, the pool survival table and ruled coach notes](docs_dev/screenshot-sheet.png) |
 
-Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna, the sheet shot is `?demo=mid#/sheet`, the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**, and the cliff shot is `?demo=mid` on **Branches & Plan → Tier-1 Cliff**. The scout shot is the default Game 3 BP1 state.
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna, the sheet shot is `?demo=mid#/sheet`, the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**, and the cliff shot is `?demo=mid` on **Branches & Plan → Tier-1 Cliff**. The scout shot is the default Game 3 BP1 state. The Silver Scrapes shot is the Game 5 preset on the Scout tab. The refusal shot is Soft Fearless with Apex taking Orianna in Game 2, after a click on **HARD**.
 
 ![Import Match Data tab with the sample Pro CSV parsed into a live scouting profile preview](docs_dev/screenshot-import.png)
 
@@ -35,17 +39,18 @@ player's comfort pool has shrunk, and the useful questions change:
 
 DRAFTBOOK answers those questions live during the draft.
 
-## New in v2.5
+## New in v2.6
 
-- **Share the board as a link.** `Copy Link` in the top bar puts a `?s=` URL on the clipboard. Whoever opens it gets the same series: Fearless mode, format, every game's picks, bans and roles, the active game, results, branches, imported scouting pools and the gameplan notes. The `Copy Link` on the stage sheet makes a `#/sheet?s=` URL that opens straight on the A4 page. A link stays under 2,000 characters, so it fits in one Discord message; the `?demo=mid` board on the live demo makes a 382-character link.
-  - Every link is replayed through the Fearless rules. A damaged, edited or illegal one is refused with a notice that says why, and your own board is shown instead.
-  - A board opened from a link is **not saved** over your own prep. Click **Save** in the header (twice if you already have a saved series) to keep it.
-- **Tier-1 meta cliff.** **Branches & Plan → Tier-1 Cliff** shows how many Tier-1 champions stay unlocked per role going into each game, from Game 1 to Game 5: Hard Fearless beside Soft Fearless for each team. A role is flagged `CLIFF G4` or `CLIFF G5` in the first game where fewer are left than the game's picks for it. On `?demo=mid`, Support is first under Hard Fearless: one Tier-1 left for two picks in Game 4.
+- **Silver Scrapes: a Game 5 decider in one click.** Pick `C9 vs Ironclad — Bo5 G5 Decider` in the preset selector. The series is 2–2, Games 1–4 are drafted, 40 of 71 champions are Hard-Fearless locked, and C9 is on the clock at BP1 of Game 5. All ten role pools are down to one Signature or Comfort pick or none (`CRITICAL`), Galio is the only Tier-1 champion left, and the cliff matrix shows Bot running out first, in Game 3.
+- **The desk no longer creates a series it cannot reload.** In v2.5, some actions left a saved series that broke Fearless, and the next reload replaced it with the preset. Each is now refused and nothing changes:
+  - **Switching to a stricter Fearless mode** when a drafted game would break it. The notice names every champion and game, e.g. `Cannot switch to Hard Fearless: Orianna played in both G1 and G2`, including bans the stricter mode forbids.
+  - **Loading a What-If branch** that conflicts with a game redrafted since it was saved, e.g. `Cannot load “Old plan” into G2: Ahri is Fearless-locked (picked in G1)`. The branch stays saved.
+  - **Redrafting an earlier game** with a champion a later game already uses. The tile reads `IN G3`, and the coach does not recommend it.
 
 ## What it does
 
 - **Tournament draft engine.** The exact 20-step pro order (`BB1 RB1 BB2 RB2 BB3 RB3 → BP1 RP1 RP2 BP2 BP3 RP3 → RB4 BB4 RB5 BB5 → RP4 BP4 BP5 RP5`), with undo, Blue/Red side swap, flex role swap (drag a pick onto another role, or click the ⇅ buttons), and Bo3/Bo5 game tabs.
-- **Fearless modes.** Hard (both teams locked), Soft (own picks locked), and Standard. Locked champions carry a gold `LOCKED G1` / `LOCKED G2` badge and cannot be drafted.
+- **Fearless modes.** Hard (both teams locked), Soft (own picks locked), and Standard. Locked champions carry a gold `LOCKED G1` / `LOCKED G2` badge and cannot be drafted. A switch that a drafted game would break is refused with the conflicting champions and games.
 - **The coach's #1 is already highlighted.** Each new slot highlights the top recommendation and previews it in the side column (on a ban turn, in the ban slot), so `Enter` locks it. If you move the highlight, your choice stays until the board changes.
 - **Pool survival.** A strip at the top of the Scout tab counts the Signature and Comfort champions each player on both teams keeps for the next game: `SAFE` (4+), `WATCH` (3), `PINCH RISK` (2), `CRITICAL` (1 or none). It names the pinch ban to make and flags your own thinnest role.
 - **Lock provenance.** Hovering or focusing a locked champion shows where the lock came from, e.g. `Locked · Game 1 · Blue Side (Cloud9) · Hard Fearless`, with the draft slot, role and player.
@@ -56,9 +61,13 @@ DRAFTBOOK answers those questions live during the draft.
 - **Step / Play out.** Two buttons in the series bar play the draft forward with Draftbook's own #1 recommendation: **Step** (or `N`) locks one slot, **Play out G3** finishes the active game in one click. Both run through the same rules engine as a manual lock, so Fearless is enforced at every slot, and `Z` undoes one action at a time.
 - **Comp evaluator.** Damage split with full-AD/full-AP flags, Early/Mid/Late power-spike curve, an objective radar (6-min Grubs, 2-Drake stack, Atakhan/Baron siege, side-lane 1-3-1), cohesion checks and a composite draft edge.
 - **Scout dossier.** Opponent comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets that re-rank as Fearless narrows the pools.
-- **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly.
+- **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly. A load is checked against the rest of the series first.
 - **Side-by-side branch comparison.** Once two branches exist, Branches & Plan shows them as A and B: the draft-edge delta (`Blue −1.3 vs −1.8 → −0.5`), picks by role with differences highlighted, the AD / AP / True split, the power-spike window shift, and the Fearless fallout: which champions each line alone burns for later games, and which role pools drop under two comfort picks. With fewer than two branches, **Save Current + Compare Alternate** builds the pair in one click: the current draft played out with the coach's #1 picks, against the one plan you saved, or against a line where your side takes its next-best option at every remaining pick.
 - **Guided coach tabs.** The three coach-deck tabs are numbered 1 to 3 (read the coach, check the scout, compare two plans) and tick off as you go, per game.
+- **Tier-1 meta cliff.** **Branches & Plan → Tier-1 Cliff** shows how many Tier-1 champions stay unlocked per role going into each game, from Game 1 to Game 5: Hard Fearless beside Soft Fearless for each team. A role is flagged `CLIFF G4` or `CLIFF G5` in the first game where fewer are left than the game's picks for it. On `?demo=mid`, Support is first under Hard Fearless: one Tier-1 left for two picks in Game 4.
+- **Share the board as a link.** `Copy Link` in the top bar puts a `?s=` URL on the clipboard. Whoever opens it gets the same series: Fearless mode, format, every game's picks, bans and roles, the active game, results, branches, imported scouting pools and the gameplan notes. The `Copy Link` on the stage sheet makes a `#/sheet?s=` URL that opens straight on the A4 page. A link stays under 2,000 characters, so it fits in one Discord message; the `?demo=mid` board on the live demo makes a 382-character link.
+  - Every link is replayed through the Fearless rules. A damaged, edited or illegal one is refused with a notice that says why, and your own board is shown instead.
+  - A board opened from a link is **not saved** over your own prep. Click **Save** in the header (twice if you already have a saved series) to keep it.
 - **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: cumulative lockouts for every game in the series, the current draft, damage and power spikes, pinch bans, opponent macro DNA, the pool survival table, and the gameplan above ruled lines. It also has **Copy Link** and **Copy Discord Brief**.
 - **Match-data importer.** The `JSON` button opens Import / Export. Its second tab, **Import Match Data (GRID JSON / Pro CSV)**, parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load sample Pro CSV** fills in a 12-game synthetic log so the parse can be checked in one click; **Load as opponent scouting profile** swaps it into the active series without touching the draft. Malformed rows are rejected with a line number.
 - **Tactical callout.** Hovering or focusing an open champion shows a floating card: archetype and Early/Mid/Late spikes, synergy with your current picks, matchups into drafted enemies (`+ Punishes Smolder weak early lane`, `− Blind risk: Karma & Nami still open`), and the Fearless cost for the rest of the series (`Leaves 5 Support Engage picks for G4–G5`, `Denies Halberd's last Signature SUP for the series`). The card is fixed-position and clamped to the viewport, so the layout never moves.
@@ -69,7 +78,7 @@ The 71 champions ship with hand-authored coaching metadata and monogram emblems.
 
 ## Data disclaimer
 
-All three preset series, and both importer samples (fictional team "Ironvale Esports"), are **curated synthetic scrim scenarios**. Opponent team
+All four preset series, and both importer samples (fictional team "Ironvale Esports"), are **curated synthetic scrim scenarios**. Opponent team
 names, player handles, comfort pools, win rates, ban tendencies and macro
 tendencies are fictional. Cloud9 player slots are labelled by role only. None of
 it is GRID or official match data. Scoring formulas are documented in
@@ -80,6 +89,7 @@ it is GRID or official match data. Scoring formulas are documented in
 | Cloud9 Blue vs Apex Legion (Bo5) | Game 3 live, series 1–1, 20 champions locked, Phase-1 bans done, C9 on the clock at BP1 |
 | Cloud9 Red vs Vanguard Five (Bo3) | Game 2 counter-pick prep after a G1 loss |
 | Clean Slate Bo5 Scrim Sandbox | Empty board |
+| C9 vs Ironclad — Bo5 G5 Decider | Silver Scrapes: series 2–2, 40 champions locked, Game 5 Phase-1 bans done, C9 on the clock at BP1 |
 
 For demos and visual checks, open the app with **`?demo=mid`** (for example `http://localhost:5173/?demo=mid`). It loads the Apex Bo5 with Game 3 auto-played by the #1 recommendation through BP1, RP1, RP2, BP2, BP3, RP3, RB4, BB4, RB5, BB5 and RP4: all 10 bans and 7 picks are in, and C9 is on the clock at BP4. The result is deterministic, and changes made in demo mode are never written to saved state.
 
@@ -102,7 +112,7 @@ For demos and visual checks, open the app with **`?demo=mid`** (for example `htt
 ```
 src/
   engine/types.ts      Plain serialisable domain types
-  engine/draft.ts      Pure draft engine: sequence, Fearless locks and provenance, undo, swaps, branches, JSON
+  engine/draft.ts      Pure draft engine: sequence, Fearless locks, conflicts and provenance, undo, swaps, branches, JSON
   engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations, Step/Play out,
                        tactical callout, series attrition
   engine/importer.ts   Pro CSV + GRID-style JSON → opponent scouting profile
@@ -113,12 +123,13 @@ src/
   engine/poolSurvival.ts  Next-game pool survival for both teams and the stage sheet's ban list
   engine/shareLink.ts  ?s= permalink codec: binary, base64url, CRC-32, replay-validated
   engine/cliff.ts      Tier-1 meta cliff across the series, Hard against Soft Fearless
-  engine/draft.test.ts Vitest suite (99 tests)
+  engine/draft.test.ts Vitest engine suite (125 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid, opening ?s= links
   components/          Side columns, series bar, champion pool, workbench, branch comparator, cliff matrix,
-                       share button and link notice, charts, stage sheet
+                       share button, link and conflict notices, charts, stage sheet
+  components/sheet.test.ts  Server render of the Game 5 stage sheet (1 test)
   styles/              Broadcast desk CSS + print sheet CSS
 ```
 
@@ -134,12 +145,12 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (99 tests)
+npm test             # vitest (126 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v2.5 that was checked in headless Chrome across every preset (the three coach tabs, the Import / Export modal with the sample CSV and the stage sheet), `?demo=mid` (tactical callouts on edge tiles and provenance cards on all 20 locked tiles), the turn clock in its amber and `TIME` states, the branch comparison, the Tier-1 cliff in 72 combinations of preset, format, game and Fearless mode, and the share-link flow: **Copy Link**, opening it in a second browser context, `#/sheet?s=`, an imported opponent, refused links and a blocked clipboard. There were no console or HTTP errors. `npm audit` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v2.6, headless Chrome at 1280×800 covered the three refusals above (with a reload after the mode switch and the branch load), the Game 5 preset (coach, Scout, Branches & Plan, Tier-1 Cliff, Play out, Copy Link, Discord Brief, the stage sheet and its one-page A4 PDF), and the views in the screenshots. There were no console or HTTP errors. `npm audit --omit=dev` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 

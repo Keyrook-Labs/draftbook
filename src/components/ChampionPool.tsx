@@ -15,6 +15,8 @@ export interface TileInfo {
   /** Soft-mode lock that only applies to the other team. */
   softLock?: LockInfo;
   usedAs?: string;
+  /** Why a `used` tile is unavailable, when this game did not use it. */
+  note?: string;
 }
 
 interface Props {
@@ -101,7 +103,7 @@ export function ChampionPool(p: Props) {
               // Locked tiles stay focusable (aria-disabled only) so their provenance can be read.
               disabled={used}
               // Open and locked tiles show a floating card instead of a native tooltip.
-              title={used ? `${t.c.name} — already used this game (${t.usedAs})` : undefined}
+              title={used ? (t.note ?? `${t.c.name} — already used this game (${t.usedAs})`) : undefined}
               aria-label={t.lock ? `${t.c.name} — ${t.lock.label}` : undefined}
               aria-describedby={live?.id === t.c.id ? 'tactical-callout' : undefined}
               onMouseEnter={(e) => {

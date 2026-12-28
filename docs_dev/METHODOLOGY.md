@@ -2,8 +2,9 @@
 
 Every number on the desk comes from the formulas below. They are implemented in
 `src/engine/`, are fully deterministic (same input, same output), and are covered
-by `src/engine/draft.test.ts`. There is no LLM, no randomness and no network
-call.
+by the Vitest suite (126 tests as of v2.6: 125 in `src/engine/draft.test.ts`, and
+one server render of the stage sheet in `src/components/sheet.test.ts`). There is
+no LLM, no randomness and no network call.
 
 All champion metadata (`src/data/champions.ts`) and all team/player data
 (`src/data/presets.ts`) is a hand-authored, synthetic coaching model. It is not
@@ -29,6 +30,25 @@ lock to the wrong team.
 Imported JSON is replayed action by action through these rules, so an illegal
 state cannot be loaded.
 
+### Keeping a series legal (v2.6)
+
+A saved series is reloaded by that same replay, so no command may leave a game
+that breaks the rules. `fearlessConflicts(series)` lists every pick or ban the
+series' mode forbids: the champion, the game whose pick locks it, the later game
+that uses it, and whether that use is a pick or a ban.
+
+- **Mode switch** (`setMode`): the series is checked under the new mode, and any
+  conflict refuses the switch. A looser mode can never conflict.
+- **Branch load** (`loadBranch`): the branch is applied to a copy, which must
+  have no conflicts and must replay. Otherwise nothing changes.
+- **Redraft** (`act`): locks carry forward, so a pick in game `g` is also refused
+  when a later game needs the champion open. Under Hard that is any later pick or
+  ban of it. Under Soft it is a later pick by the same team or a later ban by the
+  other one. Step, Play out and the recommendations skip those champions.
+
+Bans count. Soft lets a team ban its own earlier pick, because the opponent can
+still take it. Hard does not, so that ban alone blocks a switch to Hard.
+
 ## 2. Pool depletion
 
 For each team and role, the player's scouted pool (Signature / Comfort / Pocket)
@@ -40,12 +60,14 @@ is classified per entry:
 - `taken`: picked by the other team this game
 - `open`: still draftable now
 
-`open` is the count of draftable comfort champions, `alive` is the count not
+`open` is the count of draftable scouted champions (Pocket included), `alive` is the count not
 Fearless-locked (still available later in the series), and `T1` is the number of
 Tier-1 meta champions for that role that are not locked for the team.
 
 **Depletion alert:** raised for any role that the team has not filled yet in the
-current game when `open ≤ 2` (`critical` at `open ≤ 1`).
+current game when `open ≤ 2` (`critical` at `open ≤ 1`). A pool with nothing open
+is reported as empty. One with only Pocket picks open names them and says there is
+no Signature or Comfort pick.
 
 ## 3. Pinch-ban value
 
@@ -83,7 +105,8 @@ the reasons shown on screen.
 
 ### Picks
 
-Candidates must fit one of `A`'s open roles (primary role first, then flex).
+Candidates must fit one of `A`'s open roles (primary role first, then flex) and
+must not be needed by a later game (§1).
 
 | Reason | Points |
 |---|---|
@@ -392,9 +415,22 @@ champions left, then role order. The call also says when that role reaches zero.
 out, in order, with Step (§4) under the mode being forecast. Columns that depend
 on an unfinished draft are drawn dashed. The projection follows the coach's
 ranking, so it is one plausible series, not a probability. Bans never lock, so a
-champion banned in every game stays open.
+champion banned in every game stays open. Forecasting another mode does not switch
+the series, so it works even where the switch would be refused (§1).
 
 The view always computes Hard, Soft for our team and Soft for the opponent,
 whatever mode the series is in. A cell is gold with at most one champion more
 than `demand`, red below `demand`, and hatched at zero.
+
+## 14. Silver Scrapes preset (v2.6)
+
+`C9 vs Ironclad — Bo5 G5 Decider` in `src/data/presets.ts` is a hand-authored,
+synthetic series replayed through the rules engine. Ironclad and its players are
+fictional. Games 1–4 pick 40 different champions, eight per role, and finish 2–2.
+Game 5 has its Phase-1 bans in and C9 on the clock at BP1.
+
+That leaves 31 champions unlocked, and 25 open after the bans. Every Signature
+plus Comfort pool on both teams counts 0 or 1 (§11), Galio is the only Tier-1
+champion left, and the cliff (§13) reads Bot at G3, Mid at G4, then Top, Jungle
+and Support at G5.
 

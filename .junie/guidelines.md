@@ -6,7 +6,7 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 
 - `src/engine/` is pure and deterministic. Every command takes a `Series` and returns a new one; never mutate input. Illegal moves throw `DraftError` (draft) or `ImportError` (importer).
   - `types.ts`: plain serialisable domain types. A whole series must round-trip through JSON.
-  - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks and lock provenance, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules).
+  - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks and lock provenance, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules). No command may leave a series that `fromJSON` would reject: check `fearlessConflicts` and throw `FearlessConflictError` (shown as a notice, not a toast).
   - `macro.ts`: damage split, spikes, objective radar, cohesion, pool status, pinch bans, recommendations, Step/Play out, `tacticalCallout` (pool hover card) and `seriesAttrition` (Bo5 lockout matrix).
   - `importer.ts`: Pro CSV and GRID-style JSON → opponent `TeamProfile`.
   - `branchDiff.ts`: side-by-side branch comparator (`compareBranches`) and the one-click comparison pair.
@@ -32,6 +32,6 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 npm run typecheck && npm test && npm run build && npm run build:pages
 ```
 
-- All tests live in `src/engine/draft.test.ts` (node environment). Add engine tests there for every behaviour change, including malformed-input cases.
+- Engine tests live in `src/engine/draft.test.ts` (node environment). Add them there for every behaviour change, including malformed-input cases. `src/components/sheet.test.ts` server-renders the Game 5 stage sheet, which keeps React out of `src/engine/`.
 - Visual checks: `?demo=mid` loads a deterministic mid-draft G3. Verify the board, Scout, Branches & Plan, and the Import / Export modal at 1280×800 with zero overflow and zero console errors.
 - Run configurations for WebStorm / IntelliJ are in `.idea/runConfigurations/` (Dev Server, Run Tests, Build Pages).

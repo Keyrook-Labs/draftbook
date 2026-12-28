@@ -31,7 +31,7 @@ export const SHARE_CHAMPIONS: readonly string[] = [
   'jhin', 'rell', 'nautilus', 'rakan', 'alistar', 'leona', 'braum', 'renata',
   'thresh', 'karma', 'neeko', 'lulu', 'nami', 'milio', 'bard',
 ];
-export const SHARE_PRESETS: readonly string[] = ['c9-vs-apx-bo5', 'c9-vs-vg5-bo3', 'sandbox-bo5'];
+export const SHARE_PRESETS: readonly string[] = ['c9-vs-apx-bo5', 'c9-vs-vg5-bo3', 'sandbox-bo5', 'c9-vs-icl-bo5-g5'];
 
 const MODES: readonly FearlessMode[] = ['hard', 'soft', 'standard'];
 const WINNERS: readonly (TeamKey | null)[] = [null, 'home', 'away'];
@@ -300,9 +300,10 @@ export function packShare(series: Series, presetId: string): string {
   return `${SHARE_VERSION}.${toBase64Url(bytes)}`;
 }
 
-/** Why `actions` cannot be drafted in game `gi` of this series, or null when they can. */
+/** Why `actions` cannot be drafted in game `gi` after the games before it, or null when they can. */
 function draftProblem(series: Series, gi: number, blueTeam: TeamKey, actions: string[]): string | null {
-  const games = series.games.map((g, i) => (i === gi ? { ...g, blueTeam } : g));
+  // Later games are emptied: each is judged on its own turn, against the games before it.
+  const games = series.games.map((g, i) => (i < gi ? g : i === gi ? { ...g, blueTeam } : { ...g, actions: [] }));
   try {
     playGame({ ...series, games }, gi, actions);
     return null;
