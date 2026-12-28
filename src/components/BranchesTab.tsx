@@ -1,13 +1,15 @@
 import { GitBranch, GitCompareArrows, Save, Trash2 } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
+import { tier1Cliff } from '../engine/cliff';
 import { MAX_BRANCHES, gamePicks } from '../engine/draft';
 import type { SeriesAttrition } from '../engine/macro';
 import { ROLES, type Series, type TeamKey } from '../engine/types';
 import { BranchCompare } from './BranchCompare';
+import { CliffView } from './CliffView';
 import { RoleCrest } from './Glyphs';
 
-export type PlanView = 'compare' | 'snapshots';
+export type PlanView = 'compare' | 'snapshots' | 'cliff';
 
 interface Props {
   series: Series;
@@ -25,23 +27,28 @@ interface Props {
   onNotes: (text: string) => void;
 }
 
-/** Branches & Plan: the side-by-side comparator, or the snapshot slots with attrition and notes. */
+/** Branches & Plan: the side-by-side comparator, the snapshot slots with attrition and notes, or the Tier-1 cliff. */
 export function BranchesTab(p: Props) {
   const { branches } = p.series;
   const a = branches.find((x) => x.id === p.pair?.[0]) ?? branches[0];
   const b = branches.find((x) => x.id === p.pair?.[1] && x !== a) ?? branches.find((x) => x !== a);
   const comparable = branches.length >= 2;
-  const toggle = comparable ? (
+  // With nothing to compare yet, `compare` shows the plan, so saving a second branch still opens the comparison.
+  const views: [PlanView, string][] = comparable
+    ? [['compare', 'COMPARE'], ['snapshots', 'SNAPSHOTS & NOTES'], ['cliff', 'TIER-1 CLIFF']]
+    : [['compare', 'PLAN & NOTES'], ['cliff', 'TIER-1 CLIFF']];
+  const pressed: PlanView = !comparable && p.view !== 'cliff' ? 'compare' : p.view;
+  const toggle = (
     <div className="seg view-seg" role="group" aria-label="Branches view">
-      <button aria-pressed={p.view === 'compare'} onClick={() => p.setView('compare')}>
-        COMPARE
-      </button>
-      <button aria-pressed={p.view === 'snapshots'} onClick={() => p.setView('snapshots')}>
-        SNAPSHOTS & NOTES
-      </button>
+      {views.map(([v, label]) => (
+        <button key={v} aria-pressed={pressed === v} onClick={() => p.setView(v)}>
+          {label}
+        </button>
+      ))}
     </div>
-  ) : null;
+  );
 
+  if (p.view === 'cliff') return <CliffView series={p.series} toggle={toggle} />;
   if (comparable && p.view === 'compare' && a && b) {
     const onPick = (slot: 0 | 1, id: string) => {
       const next: [string, string] = [a.id, b.id];
@@ -75,7 +82,7 @@ function Snapshots({ series, attrition, setPair, setView, onCompare, onSaveBranc
       <div className="col">
         <div className="panel-h">
           <span className="t">What-if branches</span>
-          {toggle ?? <span className="label">Snapshot G{g.n} · switch instantly</span>}
+          {toggle}
         </div>
         <form
           className="save-row"
@@ -149,7 +156,7 @@ function Snapshots({ series, attrition, setPair, setView, onCompare, onSaveBranc
         </div>
       </div>
       <div className="col">
-        <Attrition series={series} a={attrition} />
+        <Attrition series={series} a={attrition} onCliff={() => setView('cliff')} />
         <div className="panel-h">
           <span className="t">Macro gameplan notes</span>
           <span className="label">On stage sheet</span>
@@ -166,7 +173,10 @@ const MODE_UNIT: Record<Series['mode'], string> = {
   standard: 'Standard: no lockouts',
 };
 
-function Attrition({ series, a }: { series: Series; a: SeriesAttrition }) {
+function Attrition({ series, a, onCliff }: { series: Series; a: SeriesAttrition; onCliff: () => void }) {
+  // Only the series' own mode, and never re-run for a keystroke in the notes box.
+  const cliff = useMemo(() => tier1Cliff(series), [series.games, series.mode, series.active, series.home, series.away]).first;
+  const short = cliff ? [cliff.role, ...cliff.also] : [];
   const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
   const per = a.max / series.format || 1;
   const byTeam = (t: TeamKey) => a.roles.filter((r) => r.team === t);
@@ -225,6 +235,13 @@ function Attrition({ series, a }: { series: Series; a: SeriesAttrition }) {
             ? 'No Fearless lockouts in Standard draft'
             : `No role pool at risk before G${series.format}`}
       </div>
+      {series.mode !== 'standard' && (
+        <button className="attr-cliff" onClick={onCliff} title="Open the G1 to G5 Tier-1 matrix, Hard against Soft Fearless">
+          {cliff ? <em className="cliff-tag first">Cliff G{cliff.game}</em> : <em className="cliff-none">No cliff</em>}
+          <span>{cliff ? `Tier-1 ${short.join(', ')} run${short.length > 1 ? '' : 's'} short first` : `Tier-1 meta holds through G${series.format}`}</span>
+          <u>Matrix</u>
+        </button>
+      )}
     </div>
   );
 }

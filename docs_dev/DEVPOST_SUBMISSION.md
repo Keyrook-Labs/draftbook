@@ -2,7 +2,7 @@
 
 **Category:** 2 (League of Legends): Macro Scouting & Fearless Draft Management System
 
-**Tagline:** A broadcast-grade Fearless draft desk that tracks every lockout, shows which opponent pools are running dry, and explains every pick and ban it recommends.
+**Tagline:** A broadcast-grade Fearless draft desk that tracks every lockout, shows which pools and Tier-1 roles are running dry, explains every pick and ban it recommends, and shares the whole board as one link.
 
 ## Inspiration
 
@@ -14,11 +14,11 @@ which opponent pool is close to empty, and fall apart once games are played on
 alternating sides. We wanted the tool a Cloud9 analyst would actually keep open
 between games.
 
-## New in v2.4
+## New in v2.5
 
-- The coach's #1 pick or ban is highlighted as soon as a slot opens, so `Enter` locks it. On `?demo=mid` that is Gragas.
-- A Pool Survival strip on the Scout tab shows how many Signature and Comfort champions every player keeps for the next game, with a `CRITICAL` alert at one or none and the pinch ban to make.
-- A rebuilt one-page A4 stage sheet: cumulative lockouts with room to write future games, the survival table, and a pinch-ban list led by the survival call.
+- **Copy Link** puts the whole series on the clipboard as a `?s=` URL: Fearless mode, format, every game's picks, bans and roles, results, branches, imported scouting pools and the gameplan notes. A head coach pastes it into Discord and analysts open the same board. `#/sheet?s=` opens the same A4 stage sheet. The URL stays under 2,000 characters (382 for `?demo=mid`).
+- Links are untrusted input. Each one is replayed through the Fearless rules engine, and a damaged, edited or illegal link is refused with a notice that says why. A shared board does not overwrite the recipient's saved series unless they ask.
+- **Tier-1 meta cliff** on Branches & Plan: the Tier-1 champions still unlocked per role going into Games 1 to 5, Hard Fearless beside Soft Fearless for each team, with the first role to run short flagged `CLIFF G4` or `CLIFF G5`.
 
 ## What it does
 
@@ -35,22 +35,25 @@ between games.
 - Forecasts pool survival for both teams over a Bo3 or Bo5: Signature and Comfort champions left per player for the next game (`SAFE` 4+, `WATCH` 3, `PINCH RISK` 2, `CRITICAL` 1 or none), under Hard or Soft Fearless.
 - Imports a scouted team's match history from a compact Pro CSV or GRID-style series JSON and turns it into the opponent profile (pools by tier, Phase-1 ban rates by side, first-objective rates). A one-click synthetic sample shows the parse.
 - Hovering any open champion shows a tactical callout: power spikes, synergy with your picks, matchups into drafted enemies, and the Fearless cost for later games.
+- Forecasts the Tier-1 meta cliff across the series: champions left per role in every game under Hard and Soft Fearless, projected with the coach's own picks.
 - Saves up to four what-if branches per series and switches between them instantly, next to a series attrition matrix (cumulative lockout G1→G5 and the role pool that runs dry first).
 - Compares two branches side by side: draft-edge delta, picks by role, AD / AP / True split, power-spike window shift, and which champions each line burns for later games, flagging role pools that drop under two comfort picks. One click builds a pair to compare from the current draft.
 - Numbers the coach tabs 1 to 3 (read, scout, compare) and ticks them off as the staff works through a game.
 - Stays keyboard-first without traps: `Enter` locks the highlighted champion (the coach's #1 unless you moved it), unless a button, tab or dropdown has focus.
-- Exports a one-page A4 landscape stage sheet and a JSON file for sharing prep across the staff.
+- Shares prep across the staff as a link, a one-page A4 landscape stage sheet, or a JSON file.
 
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `poolSurvival.ts`, `branchDiff.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 80 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts, series attrition, the default highlight, pool survival (Hard vs Soft Fearless, the `CRITICAL` alert) and the stage sheet's ban list agreeing with the survival call at every draft step of every preset.
-- **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `poolSurvival.ts`, `branchDiff.ts`, `cliff.ts`, `shareLink.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 99 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts, series attrition, the default highlight, pool survival (Hard vs Soft Fearless, the `CRITICAL` alert), the stage sheet's ban list agreeing with the survival call at every draft step of every preset, lossless share-link round-trips for every preset in Hard, Soft and Standard Bo3 and Bo5, the 2,000-character budget, refusal of every single-character edit and truncation and of well-formed links that break Fearless, and the Tier-1 cliff across Games 1 to 5.
+- **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file or link cannot contain an illegal Fearless state.
+- **A zero-dependency link codec.** A binary record (one byte per pick or ban, three bits per role), a CRC-32 and base64url. Team profiles travel only when they differ from the preset. The `v1` format is pinned by a test so links already in a chat keep opening.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
 - **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.
 
 ## Challenges
 
+- **A Bo5 in a chat message.** JSON for a full series runs far past Discord's 2,000-character limit. The binary format fits a completed Bo5 with an imported opponent and four branches in 1,315 characters, and trims only the notes if they ever push it over.
 - **Attribution under side swaps.** Locks have to follow the team, not the side, or Soft Fearless breaks as soon as teams switch sides between games. The engine records which team made each pick, and a test covers it.
 - **Recommendations coaches can audit.** We dropped opaque scoring in favour of additive reasons. A coach can disagree with a specific line ("−6 Burns scarce G4 MID comfort") instead of having to distrust the whole output.
 - **Density at 1280×800.** Fitting 71 champions, two full draft columns, a series bar and a three-panel workbench with no scrolling took careful use of hairline rules and condensed type.
@@ -60,7 +63,7 @@ between games.
 - Opening the app drops you into a live Game 3 Bo5 state with 20 champions locked and a real pinch-ban decision to make.
 - Each recommendation explains itself, and each formula is documented and tested.
 - One click on **Play out G3** drafts the rest of the game with the coach's own recommendations, which fills the charts and carries the new lockouts into Game 4.
-- Typecheck, tests, production build and GitHub Pages build all pass. An interactive headless-Chrome pass at 1280×800 found no overflow and no console errors, and `npm audit` reports 0 vulnerabilities.
+- Typecheck, tests, production build and GitHub Pages build all pass. An interactive headless-Chrome pass at 1280×800 copied a link, opened it in a second browser context and compared the two boards, found no overflow and no console errors, and `npm audit` reports 0 vulnerabilities.
 
 ## What we learned
 

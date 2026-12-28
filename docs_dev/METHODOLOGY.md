@@ -1,9 +1,9 @@
 # DRAFTBOOK scoring methodology
 
 Every number on the desk comes from the formulas below. They are implemented in
-`src/engine/draft.ts` and `src/engine/macro.ts`, are fully deterministic (same
-input, same output), and are covered by `src/engine/draft.test.ts`. There is no
-LLM, no randomness and no network call.
+`src/engine/`, are fully deterministic (same input, same output), and are covered
+by `src/engine/draft.test.ts`. There is no LLM, no randomness and no network
+call.
 
 All champion metadata (`src/data/champions.ts`) and all team/player data
 (`src/data/presets.ts`) is a hand-authored, synthetic coaching model. It is not
@@ -332,4 +332,69 @@ The stage sheet lists bans for the current game while our side still has one, an
 otherwise for the next game. When that list is for the forecast game, the pinch
 ban above leads it, followed by §3 pinch values in order. The leading ban can
 therefore show a lower value than the bans under it.
+
+## 12. Share links (v2.5)
+
+`src/engine/shareLink.ts` writes a series into `?s=v1.<base64url>`. The stage
+sheet's form is `#/sheet?s=…`.
+
+The payload is binary, in this order:
+
+1. Fearless mode, Bo3/Bo5 and the active game (one byte).
+2. The preset shown in the header and the preset the series started from.
+3. Per game: the Blue team and result, one byte per pick or ban (an index into an
+   append-only champion table), and 3 bits per pick for its role after flex swaps.
+4. Gameplan notes.
+5. Title, subtitle, series id and team profiles, each only if it differs from the
+   starting preset.
+6. What-if branches.
+7. A CRC-32 of everything above.
+
+A team profile that matches its preset is not stored. If a later release changed a
+preset's pools, an old link would show the new pools; the draft and notes would be
+unchanged.
+
+**Length.** The whole URL is kept under 2,000 characters, so it fits in one
+Discord message. When it would not fit, the gameplan notes are cut (never inside
+a character) and the desk says so. A branch that no longer replays legally (for
+example after an earlier game was redrafted) is left out, and the desk says so.
+Measured on the GitHub Pages URL: 382 characters for `?demo=mid`; 1,315 for a
+completed Bo5 with an imported opponent and four branches.
+
+**Validation.** Decoding checks the CRC, the base64url alphabet and length, and
+the range of every field. It then replays every game and branch through the same
+rules as a manual lock (§1) and runs the series through the JSON validator. A
+result on an unfinished draft is refused. A link that fails is not opened: the
+desk shows the reason and the board saved in this browser.
+
+The CRC catches links that were cut or altered in transit. It is not a signature:
+someone can build a different link by hand, and it opens if it describes a legal
+draft.
+
+**Saving.** A board opened from a link is not written to this browser's storage
+until the user clicks **Save**.
+
+## 13. Tier-1 meta cliff (v2.5)
+
+`src/engine/cliff.ts`. The Tier-1 champions that can play each role, flex picks
+counted in every role: TOP 11, JGL 11, MID 8, BOT 4, SUP 8.
+
+```
+open(role, g) = Tier-1 champions for the role not Fearless-locked going into game g
+demand        = 2 under Hard (both teams draw from one pool) · 1 under Soft · 0 in Standard
+CLIFF Gn      = first game with open < demand
+```
+
+The role flagged first is the one with the earliest cliff; ties go to the fewer
+champions left, then role order. The call also says when that role reaches zero.
+
+**Projection.** Picks already drafted stand. Every unfinished game is then played
+out, in order, with Step (§4) under the mode being forecast. Columns that depend
+on an unfinished draft are drawn dashed. The projection follows the coach's
+ranking, so it is one plausible series, not a probability. Bans never lock, so a
+champion banned in every game stays open.
+
+The view always computes Hard, Soft for our team and Soft for the opponent,
+whatever mode the series is in. A cell is gold with at most one champion more
+than `demand`, red below `demand`, and hatched at zero.
 

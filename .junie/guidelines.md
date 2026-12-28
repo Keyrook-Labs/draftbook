@@ -12,6 +12,8 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
   - `branchDiff.ts`: side-by-side branch comparator (`compareBranches`) and the one-click comparison pair.
   - `brief.ts`: Discord Markdown series brief. Keep it under 2,000 characters and pass imported text through `discordSafe`.
   - `turnClock.ts`: 30-second turn clock. No timers or `Date.now` here; the UI passes elapsed time to `tickClock`.
+  - `shareLink.ts`: `?s=` permalink codec. Decoded series are replayed through the rules. The champion and preset tables are append-only, and a change to the byte layout needs a new version tag; a pinned `v1` test guards old links.
+  - `cliff.ts`: Tier-1 meta cliff per role across the series, Hard and Soft Fearless.
 - `src/data/`: 71 hand-authored champions and synthetic presets. Never present synthetic data as GRID or official match data.
 - `src/components/`, `src/App.tsx`: render engine views only. UI state changes go through `run(fn)` in `state.ts` so engine errors become toasts.
 - `src/styles/app.css`: broadcast desk theme. The desk must fit 1280×800 with no scrolling.

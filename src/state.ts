@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { buildPreset, demoMidSeries, PRESETS } from './data/presets';
 import { fromJSON, toJSON } from './engine/draft';
+import { decodeShare, shareCodeFrom } from './engine/shareLink';
 import type { Series } from './engine/types';
 
 const KEY = 'draftbook.series.v1';
@@ -11,18 +12,45 @@ export function demoParam(search = typeof window === 'undefined' ? '' : window.l
   return new URLSearchParams(search).get('demo') === 'mid' ? 'mid' : null;
 }
 
-export function loadStored(): { series: Series; preset: string; demo: boolean } {
-  if (demoParam()) return { series: demoMidSeries(), preset: PRESETS[0].id, demo: true };
+interface Boot {
+  series: Series;
+  preset: string;
+  demo: boolean;
+  /** Opened from a share link: shown, but not saved over this browser's own series until asked. */
+  shared: boolean;
+  /** Why a share link in the URL was not opened. */
+  linkError: string | null;
+}
+
+export function loadStored(): Boot {
+  const code = shareCodeFrom(window.location.search, window.location.hash);
+  let linkError: string | null = null;
+  if (code !== null) {
+    const link = decodeShare(code);
+    if (link.ok) return { series: link.series, preset: link.preset, demo: false, shared: true, linkError };
+    linkError = link.reason;
+  }
+  const rest = { shared: false, linkError };
+  if (demoParam()) return { series: demoMidSeries(), preset: PRESETS[0].id, demo: true, ...rest };
   const preset = localStorage.getItem(PRESET_KEY) ?? PRESETS[0].id;
   const raw = localStorage.getItem(KEY);
   if (raw) {
     try {
-      return { series: fromJSON(raw), preset, demo: false };
+      return { series: fromJSON(raw), preset, demo: false, ...rest };
     } catch {
       /* fall through to preset */
     }
   }
-  return { series: buildPreset(preset), preset, demo: false };
+  return { series: buildPreset(preset), preset, demo: false, ...rest };
+}
+
+/** The current URL with its share code in the query, where it survives `#/sheet`, or removed. */
+function withShareCode(href: string, code: string | null): string {
+  const url = new URL(href);
+  url.hash = url.hash.split('?')[0];
+  if (code === null) url.searchParams.delete('s');
+  else url.searchParams.set('s', code);
+  return url.href;
 }
 
 export interface Toast {
@@ -35,15 +63,30 @@ export function useSeries() {
   const [init] = useState(loadStored);
   const [series, setSeries] = useState<Series>(init.series);
   const [preset, setPreset] = useState(init.preset);
+  const [shared, setShared] = useState(init.shared);
+  const [linkError, setLinkError] = useState(init.linkError);
   const [toast, setToast] = useState<Toast | null>(null);
   const timer = useRef<number | undefined>(undefined);
+  const persist = !init.demo && !shared;
 
   useEffect(() => {
-    if (!init.demo) localStorage.setItem(KEY, toJSON(series));
-  }, [series, init.demo]);
+    if (persist) localStorage.setItem(KEY, toJSON(series));
+  }, [series, persist]);
   useEffect(() => {
-    if (!init.demo) localStorage.setItem(PRESET_KEY, preset);
-  }, [preset, init.demo]);
+    if (persist) localStorage.setItem(PRESET_KEY, preset);
+  }, [preset, persist]);
+
+  useEffect(() => {
+    // Keep a good link in the address bar as the permalink; drop a rejected one.
+    const code = shareCodeFrom(window.location.search, window.location.hash);
+    if (code !== null) window.history.replaceState(null, '', withShareCode(window.location.href, init.shared ? code : null));
+    // A link pasted into this tab that differs only after the # does not reload the page by itself.
+    const onHash = () => {
+      if (new URLSearchParams(window.location.hash.split('?')[1] ?? '').has('s')) window.location.reload();
+    };
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, [init.shared]);
 
   const flash = useCallback((text: string, err = false) => {
     setToast({ text, err });
@@ -75,5 +118,15 @@ export function useSeries() {
     setSeries(buildPreset(id));
   }, []);
 
-  return { series, setSeries, run, preset, loadPreset, toast, flash, demo: init.demo };
+  /** Make a shared board this browser's saved series, replacing whatever was saved. */
+  const keepShared = useCallback(() => {
+    setShared(false);
+    window.history.replaceState(null, '', withShareCode(window.location.href, null));
+    flash('Saved in this browser');
+  }, [flash]);
+
+  const hasSaved = useCallback(() => localStorage.getItem(KEY) !== null, []);
+  const dismissLinkError = useCallback(() => setLinkError(null), []);
+
+  return { series, setSeries, run, preset, loadPreset, toast, flash, demo: init.demo, shared, keepShared, hasSaved, linkError, dismissLinkError };
 }

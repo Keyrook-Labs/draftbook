@@ -5,7 +5,14 @@ import type { Series } from '../engine/types';
 
 const COPIED_MS = 1500;
 
-export function BriefButton({ series, flash }: { series: Series; flash: (text: string, err?: boolean) => void }) {
+interface Props {
+  series: Series;
+  flash: (text: string, err?: boolean) => void;
+  /** The header bar is tight at 1280px and passes the short form. */
+  label?: string;
+}
+
+export function BriefButton({ series, flash, label = 'Copy Discord Brief' }: Props) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -28,7 +35,7 @@ export function BriefButton({ series, flash }: { series: Series; flash: (text: s
       title="Copy a Discord Markdown brief: fearless mode, picks and bans, pinch-ban alerts, damage split and power-spike window"
     >
       {copied ? <Check size={13} /> : <ClipboardList size={13} />}
-      <span aria-live="polite">{copied ? 'Copied' : 'Copy Discord Brief'}</span>
+      <span aria-live="polite">{copied ? 'Copied' : label}</span>
     </button>
   );
 }

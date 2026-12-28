@@ -6,6 +6,9 @@ import { SeriesBar } from './components/SeriesBar';
 import { SideColumn } from './components/SideColumn';
 import { Sheet } from './components/Sheet';
 import { JsonModal } from './components/JsonModal';
+import { LinkNotice } from './components/LinkNotice';
+import { ShareButton } from './components/ShareButton';
+import { SharedBadge } from './components/SharedBadge';
 import { Workbench, type BenchTab } from './components/Workbench';
 import { CHAMPIONS, champ } from './data/champions';
 import { PRESETS, SYNTHETIC_NOTICE } from './data/presets';
@@ -57,12 +60,16 @@ function useRoute() {
 export default function App() {
   const route = useRoute();
   const store = useSeries();
-  if (route === 'sheet') return <Sheet series={store.series} flash={store.flash} toast={store.toast} />;
-  return <Desk store={store} />;
+  return (
+    <>
+      {route === 'sheet' ? <Sheet series={store.series} preset={store.preset} flash={store.flash} toast={store.toast} /> : <Desk store={store} />}
+      {store.linkError && <LinkNotice reason={store.linkError} onDismiss={store.dismissLinkError} />}
+    </>
+  );
 }
 
 function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
-  const { series, run, preset, loadPreset, toast, setSeries, flash, demo } = store;
+  const { series, run, preset, loadPreset, toast, setSeries, flash, demo, shared, keepShared, hasSaved } = store;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | null>(null);
   const [choice, setChoice] = useState<HighlightChoice | null>(null);
@@ -283,7 +290,14 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             </option>
           ))}
         </select>
-        {series.away.source ? (
+        {shared ? (
+          <SharedBadge
+            imported={!!series.away.source}
+            dataNotice={series.away.source ? `${series.away.name} pools come from imported ${series.away.source.label}; other data is synthetic.` : SYNTHETIC_NOTICE}
+            hasSaved={hasSaved}
+            onKeep={keepShared}
+          />
+        ) : series.away.source ? (
           <span className="synthetic" title={`${series.away.name} scouting profile built from imported match data (${series.away.source.label}). Cloud9 and draft state are unchanged.`}>
             Imported · {series.away.source.label}
           </span>
@@ -322,7 +336,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           <button className="tbtn" onClick={() => setJsonOpen(true)} title="Series JSON export/import, and match-data import (GRID JSON / Pro CSV)">
             <Braces size={13} /> JSON
           </button>
-          <BriefButton series={series} flash={flash} />
+          <ShareButton series={series} preset={preset} flash={flash} />
+          <BriefButton series={series} flash={flash} label="Discord Brief" />
           <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
             <Printer size={13} /> Stage sheet
           </button>

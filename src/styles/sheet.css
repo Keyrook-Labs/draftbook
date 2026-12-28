@@ -12,8 +12,9 @@
   border-radius: 3px; background: transparent; box-shadow: none; color: #15181E; font: 500 12px/1.2 'DM Sans', sans-serif; cursor: pointer;
 }
 .sheet-tools .tbtn.brief { width: 176px; justify-content: center; }
-.sheet-tools .tbtn.brief:hover:not(:disabled) { color: #15181E; border-color: #15181E; background: rgba(21, 24, 30, 0.06); }
-.sheet-tools .tbtn.brief.copied, .sheet-tools .tbtn.brief.copied:hover:not(:disabled) { color: #0F6B52; border-color: #0F6B52; }
+.sheet-tools .tbtn.share { width: 110px; justify-content: center; }
+.sheet-tools .tbtn:hover:not(:disabled) { color: #15181E; border-color: #15181E; background: rgba(21, 24, 30, 0.06); }
+.sheet-tools .tbtn.copied, .sheet-tools .tbtn.copied:hover:not(:disabled) { color: #0F6B52; border-color: #0F6B52; }
 .sheet-tools button.primary { background: #15181E; color: #F7F5F0; }
 .sheet-tools button:focus-visible { outline: 2px solid #15181E; outline-offset: 2px; }
 

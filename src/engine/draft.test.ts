@@ -76,7 +76,21 @@ import {
 } from './turnClock';
 import { boardKey, resolveHighlight, type HighlightInput } from './highlight';
 import { analyzePoolSurvival, sheetPinchBans, survivalStatus } from './poolSurvival';
-import type { Series, TeamProfile } from './types';
+import {
+  SHARE_CHAMPIONS,
+  SHARE_PRESETS,
+  SHARE_URL_BUDGET,
+  ShareError,
+  buildShareLink,
+  crc32,
+  decodeShare,
+  fromBase64Url,
+  packShare,
+  shareCodeFrom,
+  toBase64Url,
+} from './shareLink';
+import { TIER1_BY_ROLE, cliffCall, cliffDemand, forecastCliff, projectSeries, tier1Cliff, type CliffBoard } from './cliff';
+import { ROLES, type Series, type TeamProfile } from './types';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -1233,5 +1247,303 @@ describe('dataset and anti-AI-slop CSS hygiene', () => {
     const lefts = css.match(/border-left:[^;]+;/g) ?? [];
     for (const l of lefts) expect(l).toMatch(/border-left:\s*1px solid var\(--hair(-2)?\);/);
     expect(css).not.toMatch(/border-left-color/);
+  });
+});
+
+// ── 16. Share links (?s=) ──────────────────────────────────────────────────
+
+const HERE = 'https://keyrook-labs.github.io/draftbook/?demo=mid#/';
+const APEX_ID = 'c9-vs-apx-bo5';
+
+/** `?demo=mid` as a v1 link. Links already pasted into chat must keep opening. */
+const DEMO_V1 =
+  'v1.EQAAAhQwAREeOQAfLRIQLiA8BT0kOjsDBFoykQAFFB4wARQvIgARIRUxOQUkJQYyPyMCiDKOAgARMB4vARQiPAYkFiUFCDM1N' +
+  'DaEogwBAAAAogFHMyBwbGFuOiBkZW55IEthaXJvIHRoZSBsYXN0IGh5cGVyY2FycmllcywgdGFrZSBib3QgcHJpbyBmb3IgZHJha' +
+  '2UgMS4gSG9sZCBBemlyL0FwaGVsaW9zIGJhbiBmb3IgUi1zaWRlIEc0LiBBdGFraGFuIHNldHVwIGF0IDIwOjAwIHdpdGggUmVsb' +
+  'C9TZWp1YW5pLXN0eWxlIGVuZ2FnZS4AAE1rxc4';
+
+const codeOf = (url: string) => url.split('?s=')[1];
+const opened = (code: string) => {
+  const r = decodeShare(code);
+  if (!r.ok) throw new Error(r.reason);
+  return r;
+};
+const refusal = (code: string) => {
+  const r = decodeShare(code);
+  return r.ok ? '' : r.reason;
+};
+/** Edit a link's bytes and give it a fresh, matching checksum, as a determined tamperer would. */
+function reseal(code: string, edit: (body: number[]) => void): string {
+  const body = [...fromBase64Url(code.slice(3))].slice(0, -4);
+  edit(body);
+  const sum = Buffer.alloc(4);
+  sum.writeUInt32BE(crc32(Uint8Array.from(body)));
+  return `v1.${toBase64Url(Uint8Array.from([...body, ...sum]))}`;
+}
+
+describe('shareable series permalink (?s=)', () => {
+  const demo = demoMidSeries();
+
+  it('keeps its code tables in step with the champion and preset data', () => {
+    expect([...SHARE_CHAMPIONS].sort()).toEqual(CHAMPIONS.map((c) => c.id).sort());
+    expect(new Set(SHARE_CHAMPIONS).size).toBe(SHARE_CHAMPIONS.length);
+    expect(SHARE_PRESETS).toEqual(PRESETS.map((p) => p.id));
+  });
+
+  it('encodes URL-safe base64 and CRC-32 exactly, and refuses stray input', () => {
+    for (let n = 0; n <= 48; n++) {
+      const bytes = Uint8Array.from({ length: n }, (_, i) => (i * 97 + n * 31) & 0xff);
+      const text = toBase64Url(bytes);
+      expect(text).toBe(Buffer.from(bytes).toString('base64url'));
+      expect(fromBase64Url(text)).toEqual(bytes);
+    }
+    expect(crc32(new TextEncoder().encode('123456789'))).toBe(0xcbf43926);
+    for (const bad of ['ab+/', 'a b', 'AAAAA', 'AB']) expect(() => fromBase64Url(bad)).toThrow(ShareError);
+  });
+
+  it('opens ?demo=mid as the identical board, from a pinned v1 encoding', () => {
+    const link = buildShareLink(demo, APEX_ID, HERE);
+    expect(link).toEqual({ url: `https://keyrook-labs.github.io/draftbook/?s=${DEMO_V1}`, notesTrimmed: false, droppedBranches: [] });
+    expect(link.url.length).toBeLessThan(400);
+    const back = opened(DEMO_V1);
+    expect(back.preset).toBe(APEX_ID);
+    expect(back.series).toEqual(demo);
+    expect(activeGame(back.series).actions.slice(6)).toEqual(['alistar', 'renekton', 'aurora', 'leesin', 'syndra', 'jax', 'camille', 'aphelios', 'ashe', 'zeri', 'smolder']);
+  });
+
+  it('builds a stage sheet link and reads the code from either end of the URL', () => {
+    const { url } = buildShareLink(demo, APEX_ID, HERE, 'sheet');
+    expect(url).toBe(`https://keyrook-labs.github.io/draftbook/#/sheet?s=${DEMO_V1}`);
+    const u = new URL(url);
+    expect(shareCodeFrom(u.search, u.hash)).toBe(DEMO_V1);
+    expect(shareCodeFrom('?s=abc', '#/sheet')).toBe('abc');
+    expect(shareCodeFrom('?s=old', '#/sheet?s=new')).toBe('new');
+    expect(shareCodeFrom('?demo=mid', '#/sheet')).toBeNull();
+  });
+
+  it('round-trips every preset under Hard, Soft and Standard Fearless in Bo3 and Bo5', () => {
+    let longest = 0;
+    for (const preset of PRESETS) {
+      for (const mode of ['hard', 'soft', 'standard'] as const) {
+        for (const format of [3, 5] as const) {
+          let s = setFormat(setMode(preset.build(), mode), format);
+          const check = () => {
+            const { url, notesTrimmed } = buildShareLink(s, preset.id, HERE);
+            longest = Math.max(longest, url.length);
+            expect(notesTrimmed).toBe(false);
+            const back = opened(codeOf(url));
+            expect(back.preset).toBe(preset.id);
+            expect(back.series).toEqual(s);
+          };
+          check(); // as the preset opens
+          for (let gi = s.active; gi < format; gi++) s = setWinner(autoFill(setActive(s, gi)), gi, gi % 2 ? 'away' : 'home');
+          check(); // every game drafted
+        }
+      }
+    }
+    expect(longest).toBeLessThan(600);
+  });
+
+  it('carries notes, flex and side swaps, branches and renamed series', () => {
+    let s: Series = buildPreset(APEX_ID);
+    s = swapRoles(s, 'blue', 'TOP', 'MID', 0);
+    s = setActive(swapSides(setActive(s, 3)), 2);
+    s = saveBranch(saveBranch(s, 'Pinch Bot'), 'Dive — Đội hình B');
+    s = { ...s, id: 'scrim-0412', title: 'C9 vs APX · Bán kết', subtitle: '', notes: 'G3: ghim Kai’Sa 🎯\n\n  Take grubs ×3.' };
+    const back = opened(codeOf(buildShareLink(s, APEX_ID, HERE).url)).series;
+    expect(back).toEqual(s);
+    expect(back.games[0].roles.blue.MID).toBe('ambessa');
+    expect(back.games[3].blueTeam).toBe('home');
+  });
+
+  it('carries an imported scouting profile', () => {
+    const s = applyScoutProfile(demo, importMatchData(SAMPLE_PRO_CSV).profile);
+    const { url } = buildShareLink(s, APEX_ID, HERE);
+    const back = opened(codeOf(url)).series;
+    expect(back).toEqual(s);
+    expect(back.away.source).toEqual({ kind: 'pro-csv', games: 12, label: 'Pro CSV · 12 games' });
+    expect(poolStatus(back, 'away')).toEqual(poolStatus(s, 'away'));
+    expect(url.length).toBeLessThan(SHARE_URL_BUDGET);
+  });
+
+  it('stays under 2,000 characters on the largest series, trimming only the notes', () => {
+    let s: Series = applyScoutProfile(buildPreset(APEX_ID), importMatchData(SAMPLE_PRO_CSV).profile);
+    for (let gi = 2; gi < 5; gi++) s = setWinner(autoFill(setActive(s, gi)), gi, gi % 2 ? 'away' : 'home');
+    for (let i = 0; i < MAX_BRANCHES; i++) s = saveBranch(setActive(s, i), `Branch label of 28 chars ${i}…!`);
+    s = { ...s, notes: 'Đội hình 🎯 siege. '.repeat(400) };
+    const link = buildShareLink(s, APEX_ID, HERE, 'sheet');
+    expect(SHARE_URL_BUDGET).toBe(2000);
+    expect(link.url.length).toBeLessThan(2000);
+    expect(link.url.length).toBeGreaterThan(1900); // uses the budget it has
+    expect(link.notesTrimmed).toBe(true);
+    const back = opened(codeOf(link.url)).series;
+    expect(s.notes.startsWith(back.notes)).toBe(true);
+    expect(back.notes.length).toBeGreaterThan(100);
+    expect(back.notes).not.toMatch(/[\ud800-\udbff]$/); // never cut inside an emoji
+    expect(back).toEqual({ ...s, notes: back.notes });
+  });
+
+  it('carries long imported names, and points to JSON when a series cannot fit', () => {
+    const roster = demo.away.roster.map((p, i) => (i ? p : { ...p, handle: 'Đ'.repeat(120) }));
+    const long: Series = { ...demo, away: { ...demo.away, roster } };
+    expect(opened(codeOf(buildShareLink(long, APEX_ID, HERE).url)).series).toEqual(long);
+    const huge: Series = { ...demo, away: { ...demo.away, name: 'X'.repeat(3000) } };
+    expect(() => buildShareLink(huge, APEX_ID, HERE)).toThrow(/too large for a link. Use JSON/);
+  });
+
+  it('refuses every single-character edit, every truncation and junk, without throwing', () => {
+    const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+    for (let i = 3; i < DEMO_V1.length; i++) {
+      const swapped = alphabet[(alphabet.indexOf(DEMO_V1[i]) + 1) % alphabet.length];
+      expect(decodeShare(DEMO_V1.slice(0, i) + swapped + DEMO_V1.slice(i + 1)).ok).toBe(false);
+    }
+    for (let n = 0; n < DEMO_V1.length; n++) expect(decodeShare(DEMO_V1.slice(0, n)).ok).toBe(false);
+    for (const junk of ['hello', 'v1.', 'v1.%%%%', '{"games":[]}', `${DEMO_V1}.`]) expect(refusal(junk)).toMatch(/not a Draftbook share link|cut short/);
+    expect(refusal(DEMO_V1.replace('v1.', 'v2.'))).toBe('link format v2 is not supported by this version of Draftbook');
+    expect(refusal(`v1.${'A'.repeat(5000)}`)).toBe('the link is too long');
+    expect(refusal(`${DEMO_V1.slice(0, -1)}A`)).toMatch(/checksum/);
+  });
+
+  it('refuses re-sealed links with out-of-range or inconsistent bytes', () => {
+    // Layout: head, preset, base preset, then per game flags, count, champions, roles.
+    const cases: [(b: number[]) => void, RegExp][] = [
+      [(b) => (b[0] = 0x39), /bad series header/], // active game 8 of a Bo5
+      [(b) => (b[1] = 9), /unknown preset/],
+      [(b) => (b[4] = 21), /out of range/],
+      [(b) => (b[5] = 200), /unknown champion/],
+      [(b) => (b[6] = b[5]), /G1: .* already used in Game 1/],
+      [(b) => b.fill(0, 25, 29), /bad role assignment/], // every pick in Top
+      [(b) => b.push(0), /unexpected data/],
+      [(b) => (b.length = 10), /cut short/],
+    ];
+    for (const [edit, why] of cases) expect(refusal(reseal(DEMO_V1, edit))).toMatch(why);
+    expect(reseal(DEMO_V1, () => {})).toBe(DEMO_V1);
+  });
+
+  it('refuses well-formed links that describe an illegal Fearless state', () => {
+    const g1 = playGame(fresh(), 0, G1, 'home');
+    const repick = [...G2.slice(0, 6), 'orianna']; // a G1 pick taken at BP1 of G2
+    const cheat = (s: Series, actions: string[]) => {
+      const roles = { blue: { TOP: actions[6] }, red: {} };
+      return { ...s, games: s.games.map((g, i) => (i === 1 ? { ...g, actions, roles } : g)) };
+    };
+    expect(refusal(packShare(cheat(g1, repick), APEX_ID))).toBe('G2: Orianna is Fearless-locked (picked in G1)');
+    // Soft Fearless: the other team may take it, the team that played it may not.
+    const soft = setMode(g1, 'soft');
+    expect(decodeShare(packShare(cheat(soft, repick), APEX_ID)).ok).toBe(true);
+    expect(refusal(packShare(cheat(soft, [...G2.slice(0, 6), 'kaisa']), APEX_ID))).toMatch(/G2: Kai'Sa is Fearless-locked/);
+    const banLocked = [...G2.slice(0, 1), 'orianna'];
+    expect(refusal(packShare({ ...g1, games: g1.games.map((g, i) => (i === 1 ? { ...g, actions: banLocked } : g)) }, APEX_ID))).toMatch(/already Fearless-locked for the opponent/);
+    expect(refusal(packShare({ ...g1, games: g1.games.map((g, i) => (i === 2 ? { ...g, winner: 'home' as const } : g)) }, APEX_ID))).toBe('G3: a result on an unfinished draft');
+    const branch = { id: 'br-1', label: 'Cheese', game: 2, blueTeam: 'away' as const, actions: repick, roles: { blue: { TOP: 'orianna' }, red: {} } };
+    expect(refusal(packShare({ ...g1, branches: [branch] }, APEX_ID))).toBe('branch "Cheese": Orianna is Fearless-locked (picked in G1)');
+  });
+
+  it('will not hand out a link to an illegal board, and leaves stale branches behind', () => {
+    // Legal under Soft, then switched to Hard.
+    let s = setActive(playGame(fresh(5, 'soft'), 0, G1), 1);
+    s = [...G2.slice(0, 6), 'orianna'].reduce(act, s);
+    expect(() => buildShareLink(s, APEX_ID, HERE)).not.toThrow();
+    expect(() => buildShareLink(setMode(s, 'hard'), APEX_ID, HERE)).toThrow(/G2: Orianna is Fearless-locked/);
+
+    // A branch saved before G1 was redrafted now repeats a G1 pick.
+    let b = setActive(playGame(fresh(), 0, G1), 1);
+    b = saveBranch([...G2.slice(0, 6), 'ahri'].reduce(act, b), 'Old plan');
+    b = playGame(playGame(b, 1, []), 0, G1.map((id) => (id === 'orianna' ? 'ahri' : id)));
+    const link = buildShareLink(b, APEX_ID, HERE);
+    expect(link.droppedBranches).toEqual(['Old plan']);
+    expect(opened(codeOf(link.url)).series.branches).toEqual([]);
+    expect(b.branches).toHaveLength(1); // the desk's own copy is untouched
+  });
+});
+
+// ── 17. Tier-1 meta cliff ──────────────────────────────────────────────────
+
+describe('Tier-1 meta cliff forecast', () => {
+  const demo = demoMidSeries();
+  const counts = (b: CliffBoard) => Object.fromEntries(b.roles.map((r) => [r.role, r.cells.map((c) => c.open.length)]));
+  const cliffs = (b: CliffBoard) => Object.fromEntries(b.roles.filter((r) => r.cliffAt).map((r) => [r.role, r.cliffAt]));
+  /** G3 with two more Tier-1 supports drafted, so SUP is down to Hwei after three games. */
+  const G3_DIVE = G3.map((id) => (id === 'jarvan' ? 'gragas' : id === 'leesin' ? 'maokai' : id));
+  const three = playGame(playGame(playGame(fresh(), 0, G1), 1, G2), 2, G3_DIVE);
+
+  it('counts Tier-1 champions per role, flex picks in every role they play', () => {
+    expect(Object.fromEntries(ROLES.map((r) => [r, TIER1_BY_ROLE[r].length]))).toEqual({ TOP: 11, JGL: 11, MID: 8, BOT: 4, SUP: 8 });
+    for (const r of ROLES) for (const id of TIER1_BY_ROLE[r]) expect([champ(id).tier, champ(id).roles.includes(r)]).toEqual([1, true]);
+    expect([cliffDemand('hard'), cliffDemand('soft'), cliffDemand('standard')]).toEqual([2, 1, 0]);
+  });
+
+  it('counts finished games exactly: Hard locks both teams, Soft only your own picks, Standard nothing', () => {
+    const upToG4 = (b: CliffBoard) => Object.fromEntries(b.roles.map((r) => [r.role, r.cells.slice(0, 4).map((c) => c.open.length)]));
+    expect(upToG4(tier1Cliff(three, 'hard'))).toEqual({ TOP: [11, 9, 6, 3], JGL: [11, 8, 5, 2], MID: [8, 6, 4, 4], BOT: [4, 2, 2, 2], SUP: [8, 6, 4, 1] });
+    expect(upToG4(tier1Cliff(three, 'soft', 'home'))).toEqual({ TOP: [11, 10, 9, 7], JGL: [11, 10, 8, 6], MID: [8, 7, 6, 6], BOT: [4, 3, 3, 3], SUP: [8, 7, 6, 5] });
+    expect(upToG4(tier1Cliff(three, 'soft', 'away'))).toEqual({ TOP: [11, 10, 8, 7], JGL: [11, 9, 8, 7], MID: [8, 7, 6, 6], BOT: [4, 3, 3, 3], SUP: [8, 7, 6, 4] });
+    expect(tier1Cliff(three, 'hard', 'away').roles).toEqual(tier1Cliff(three, 'hard', 'home').roles);
+    for (const row of tier1Cliff(three, 'standard').roles) {
+      expect(row.cells.map((c) => [c.open.length, c.projected])).toEqual(Array(5).fill([row.total, false]));
+      expect([row.cliffAt, row.dryAt]).toEqual([null, null]);
+    }
+  });
+
+  it('flags the role that runs short first: CLIFF G4 under Hard, none under Soft', () => {
+    const hard = tier1Cliff(three, 'hard');
+    expect(hard.first).toEqual({ role: 'SUP', game: 4, left: ['hwei'], also: [] });
+    expect(hard.roles.find((r) => r.role === 'SUP')!.cells[3]).toEqual({ game: 4, open: ['hwei'], projected: false });
+    expect(tier1Cliff(three, 'soft').first).toBeNull();
+    expect(cliffCall(three, forecastCliff(three))).toMatch(/^CLIFF G4 · SUP hits the Tier-1 cliff first under Hard Fearless: only Hwei left for two picks in G4.*Soft Fearless: no cliff through G5\.$/);
+  });
+
+  it('projects G1→G5 from ?demo=mid with the coach’s picks', () => {
+    const f = forecastCliff(demo);
+    expect(counts(f.hard)).toEqual({ TOP: [11, 9, 6, 2, 2], JGL: [11, 8, 5, 2, 2], MID: [8, 6, 4, 3, 1], BOT: [4, 2, 2, 2, 2], SUP: [8, 6, 4, 1, 0] });
+    expect(cliffs(f.hard)).toEqual({ MID: 5, SUP: 4 });
+    expect(f.hard.roles.find((r) => r.role === 'SUP')!.dryAt).toBe(5);
+    expect(counts(f.soft)).toEqual({ TOP: [11, 10, 9, 8, 8], JGL: [11, 10, 8, 8, 8], MID: [8, 7, 6, 6, 4], BOT: [4, 3, 3, 2, 1], SUP: [8, 7, 6, 5, 3] });
+    expect([cliffs(f.soft), cliffs(f.softOpp)]).toEqual([{}, {}]);
+    // G1–G3 rest on real picks; G4 and G5 wait on the unfinished G3.
+    expect(f.hard.roles[0].cells.map((c) => c.projected)).toEqual([false, false, false, true, true]);
+    for (let gi = 0; gi <= demo.active; gi++) {
+      const locks = fearlessLocks(demo, gi, 'home');
+      for (const row of f.hard.roles) expect(row.cells[gi].open).toEqual(TIER1_BY_ROLE[row.role].filter((id) => !locks.has(id)));
+    }
+    expect(cliffCall(demo, f)).toBe(
+      'CLIFF G4 · SUP hits the Tier-1 cliff first under Hard Fearless: only Hwei left for two picks in G4, none by G5. Soft Fearless: no cliff through G5.',
+    );
+    expect(cliffCall(setMode(demo, 'soft'), f)).toBe('No cliff under Soft Fearless: every role keeps C9 a Tier-1 through G5. Hard Fearless: SUP hits it in G4.');
+    expect(forecastCliff(demo)).toEqual(f); // deterministic
+  });
+
+  it('projects only legal drafts and leaves the series alone', () => {
+    const before = toJSON(demo);
+    for (const mode of ['hard', 'soft'] as const) {
+      const p = projectSeries(demo, mode);
+      expect(p.games.every(isComplete)).toBe(true);
+      expect(p.active).toBe(demo.active);
+      expect(() => fromJSON(toJSON(p))).not.toThrow();
+      expect(p.games.slice(0, 2)).toEqual(demo.games.slice(0, 2));
+    }
+    expect(projectSeries(demo, 'standard').games).toBe(demo.games);
+    expect(toJSON(demo)).toBe(before);
+  });
+
+  it('handles Bo3, Standard draft and every preset in every mode', () => {
+    const bo3 = buildPreset('c9-vs-vg5-bo3');
+    expect(tier1Cliff(bo3).roles[0].cells.map((c) => c.game)).toEqual([1, 2, 3]);
+    expect(tier1Cliff(bo3).first).toEqual({ role: 'BOT', game: 3, left: ['kalista'], also: [] });
+    expect(cliffCall(setMode(demo, 'standard'), forecastCliff(demo))).toMatch(/^Standard draft locks nothing/);
+    for (const preset of PRESETS) {
+      for (const mode of ['hard', 'soft', 'standard'] as const) {
+        const s = setMode(preset.build(), mode);
+        const board = tier1Cliff(s);
+        expect(board.mode).toBe(mode);
+        for (const row of board.roles) {
+          const n = row.cells.map((c) => c.open.length);
+          expect(n).toHaveLength(s.format);
+          expect(n[0]).toBe(row.total);
+          expect(n).toEqual([...n].sort((a, b) => b - a)); // supply never grows back
+        }
+        expect(cliffCall(s, forecastCliff(s)).length).toBeGreaterThan(20);
+      }
+    }
   });
 });
