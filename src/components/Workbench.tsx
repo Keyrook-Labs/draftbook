@@ -147,12 +147,12 @@ function Coach({ series, recs, ev, onLock }: Props) {
             <span className="c-blue">■</span> {tagOf(ev.blue.team)} <span className="c-red">■</span> {tagOf(ev.red.team)}
           </span>
         </div>
-        <SpikeChart blue={ev.blue.curve} red={ev.red.curve} width={212} height={104} />
+        <SpikeChart blue={ev.blue.curve} red={ev.red.curve} width={212} height={104} fluid />
         <div className="panel-h" style={{ marginTop: 6 }}>
           <span className="t">Objective radar</span>
         </div>
         <div className="radar-wrap">
-          <RadarChart blue={ev.blue.radar} red={ev.red.radar} size={124} />
+          <RadarChart blue={ev.blue.radar} red={ev.red.radar} size={104} />
           <table className="rtable">
             <tbody>
               {(
@@ -211,7 +211,7 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
       <div className="col">
         <div className="panel-h">
           <span className="t">{opp.name} comfort pools</span>
-          <span className="label">S signature · C comfort · P pocket · gold = fearless-locked</span>
+          <span className="label">S sig · C comfort · P pocket · gold = locked</span>
         </div>
         <table className="roster">
           <tbody>

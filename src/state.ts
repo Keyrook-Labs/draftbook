@@ -1,22 +1,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { buildPreset, PRESETS } from './data/presets';
+import { buildPreset, demoMidSeries, PRESETS } from './data/presets';
 import { fromJSON, toJSON } from './engine/draft';
 import type { Series } from './engine/types';
 
 const KEY = 'draftbook.series.v1';
 const PRESET_KEY = 'draftbook.preset.v1';
 
-export function loadStored(): { series: Series; preset: string } {
+/** `?demo=mid` lands mid-way through Apex G3 for deterministic demos; it never touches saved state. */
+export function demoParam(search = typeof window === 'undefined' ? '' : window.location.search): 'mid' | null {
+  return new URLSearchParams(search).get('demo') === 'mid' ? 'mid' : null;
+}
+
+export function loadStored(): { series: Series; preset: string; demo: boolean } {
+  if (demoParam()) return { series: demoMidSeries(), preset: PRESETS[0].id, demo: true };
   const preset = localStorage.getItem(PRESET_KEY) ?? PRESETS[0].id;
   const raw = localStorage.getItem(KEY);
   if (raw) {
     try {
-      return { series: fromJSON(raw), preset };
+      return { series: fromJSON(raw), preset, demo: false };
     } catch {
       /* fall through to preset */
     }
   }
-  return { series: buildPreset(preset), preset };
+  return { series: buildPreset(preset), preset, demo: false };
 }
 
 export interface Toast {
@@ -33,11 +39,11 @@ export function useSeries() {
   const timer = useRef<number | undefined>(undefined);
 
   useEffect(() => {
-    localStorage.setItem(KEY, toJSON(series));
-  }, [series]);
+    if (!init.demo) localStorage.setItem(KEY, toJSON(series));
+  }, [series, init.demo]);
   useEffect(() => {
-    localStorage.setItem(PRESET_KEY, preset);
-  }, [preset]);
+    if (!init.demo) localStorage.setItem(PRESET_KEY, preset);
+  }, [preset, init.demo]);
 
   const flash = useCallback((text: string, err = false) => {
     setToast({ text, err });
@@ -69,5 +75,5 @@ export function useSeries() {
     setSeries(buildPreset(id));
   }, []);
 
-  return { series, setSeries, run, preset, loadPreset, toast, flash };
+  return { series, setSeries, run, preset, loadPreset, toast, flash, demo: init.demo };
 }

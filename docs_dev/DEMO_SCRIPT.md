@@ -2,6 +2,8 @@
 
 Record at 1280×800 or larger. Start from a fresh browser profile so the app
 opens on the default preset: **C9 Blue vs Apex Legion, Bo5, Game 3 live**.
+For b-roll or a mid-draft cut-in, `?demo=mid` opens the same Game 3 after RP4
+(10 bans, 7 picks, C9 on the clock at BP4) with every chart populated.
 
 | Time | On screen | Voice-over |
 |---|---|---|
@@ -10,7 +12,7 @@ opens on the default preset: **C9 Blue vs Apex Legion, Bo5, Game 3 live**.
 | 0:35–0:55 | Point at the red column's Fearless pool watch and the gold alert in the workbench | "Each side's pool watch tracks comfort picks per role. Gold pips are locked. The alert says Apex's bot laner is down to two comfort picks, Aphelios and Zeri, so a Phase-2 ban there pushes them onto off-meta." |
 | 0:55–1:25 | Draft Coach tab: hover the top recommendation, read the reasons, click it | "The coach ranks the next slot, and every point has a reason: Tier-1 meta, denies Halberd's signature, safe blind. No black box and no LLM. Click a recommendation and it locks in." |
 | 1:25–1:45 | Press `/`, type `aph`, `Enter`; press `Z` to undo; press `3` to filter mid | "It's keyboard-first. Slash to search, Enter to lock, Z to undo, number keys to filter by role." |
-| 1:45–2:05 | Lock a few picks; watch the damage bar, spike curve, radar and cohesion update; drag a pick onto another role | "As picks land, the evaluator updates the damage split, the power-spike curve, and the objective radar: grubs, drake stacking, Atakhan siege, and 1-3-1. Flex picks can be dragged into another role." |
+| 1:45–2:05 | Click **Step** twice, then **Play out G3**; watch the damage bar, spike curve, radar and cohesion fill in; press `Z` a few times; drag a pick onto another role | "Step locks the coach's top pick for the slot, and Play out finishes the game the same way, through the same Fearless rules. The damage split, power-spike curve and objective radar fill in as picks land: grubs, drake stacking, Atakhan siege, and 1-3-1. Z walks it back one slot at a time, and flex picks can be dragged into another role." |
 | 2:05–2:20 | Branches & Plan tab: save "Pinch Bot", undo twice, save "Dive Comp", switch between them | "Save up to four what-if branches for this game and switch between them instantly." |
 | 2:20–2:35 | Scout tab: pools, ban tendencies, macro DNA, pinch-ban list | "The scout dossier shows the opponent's pools, ban tendencies and first-objective habits. Pinch-ban targets re-rank as Fearless narrows their pools." |
 | 2:35–2:45 | Click **Stage sheet**, then **Print**; finally show the JSON modal | "One click produces an A4 stage sheet for the coach to carry on stage, and the whole series exports as JSON for the rest of the staff. Thanks for watching." |

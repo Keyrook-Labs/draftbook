@@ -6,7 +6,7 @@ import { SideColumn } from './components/SideColumn';
 import { Sheet } from './components/Sheet';
 import { JsonModal } from './components/JsonModal';
 import { Workbench, type BenchTab } from './components/Workbench';
-import { CHAMPIONS } from './data/champions';
+import { CHAMPIONS, champ } from './data/champions';
 import { PRESETS, SYNTHETIC_NOTICE } from './data/presets';
 import {
   act,
@@ -29,7 +29,7 @@ import {
   teamOnSide,
   undo,
 } from './engine/draft';
-import { depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend } from './engine/macro';
+import { autoFill, depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend, recommendNextSlot } from './engine/macro';
 import { ROLES, type FearlessMode, type Role, type Side } from './engine/types';
 import { useSeries } from './state';
 
@@ -53,7 +53,7 @@ export default function App() {
 }
 
 function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
-  const { series, run, preset, loadPreset, toast, setSeries, flash } = store;
+  const { series, run, preset, loadPreset, toast, setSeries, flash, demo } = store;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | null>(null);
   const [hlRaw, setHl] = useState<string | null>(null);
@@ -118,6 +118,34 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     [run],
   );
 
+  const stepNext = useCallback(() => {
+    let msg = '';
+    const ok = run((s) => {
+      const rec = recommendNextSlot(s);
+      if (!rec) return s;
+      const label = currentStep(s.games[s.active])?.label ?? '';
+      msg = `${label} · ${champ(rec.champ).name} (#1 ${rec.kind})`;
+      return act(s, rec.champ);
+    });
+    if (ok && msg) {
+      flash(msg);
+      setHl(null);
+    }
+  }, [run, flash]);
+
+  const playOut = useCallback(() => {
+    let n = 0;
+    run((s) => {
+      const next = autoFill(s);
+      n = next.games[next.active].actions.length - s.games[s.active].actions.length;
+      return next;
+    });
+    if (n > 0) {
+      flash(`Played out ${n} slot${n === 1 ? '' : 's'} with #1 recommendations · Z steps back`);
+      setHl(null);
+    }
+  }, [run, flash]);
+
   const onSwapPick = (side: Side) => (r: Role) => {
     if (!swapSel || swapSel.side !== side) return setSwapSel({ side, role: r });
     if (swapSel.role === r) return setSwapSel(null);
@@ -180,11 +208,13 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         setRole(n === 0 ? null : ROLES[n - 1]);
       } else if (e.key.toLowerCase() === 'z') {
         run(undo);
+      } else if (e.key.toLowerCase() === 'n') {
+        stepNext();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, actionable, tiles, lock, run, jsonOpen]);
+  }, [hl, actionable, tiles, lock, run, jsonOpen, stepNext]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
 
@@ -209,8 +239,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             </option>
           ))}
         </select>
-        <span className="synthetic" title={SYNTHETIC_NOTICE}>
-          Synthetic scrim data
+        <span className="synthetic" title={demo ? `${SYNTHETIC_NOTICE} Opened with ?demo=mid: Game 3 auto-played through RP4; edits are not saved.` : SYNTHETIC_NOTICE}>
+          {demo ? 'Synthetic demo · not saved' : 'Synthetic scrim data'}
         </span>
         <span className="spacer" />
         <span className="label seg-label">Fearless</span>
@@ -262,6 +292,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             onSelect={(gi) => run((s) => setActive(s, gi))}
             onSwapSides={() => run(swapSides, 'Sides swapped')}
             onWinner={(w) => run((s) => setWinner(s, s.active, w))}
+            onStep={stepNext}
+            onPlayOut={playOut}
           />
           <ChampionPool
             tiles={tiles}

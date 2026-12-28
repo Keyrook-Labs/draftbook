@@ -20,6 +20,7 @@ between games.
 - Enforces Hard Fearless, Soft Fearless or Standard rules. Locked champions are stamped `LOCKED G1` / `LOCKED G2` and cannot be drafted.
 - Tracks every player's comfort pool live and alerts when a role is down to two picks ("Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta").
 - Ranks the top five picks or bans for the slot on the clock, with a signed, itemised reason for every point. Clicking a recommendation locks it in.
+- **Step** and **Play out** buttons play the draft forward with the #1 recommendation (one slot, or the rest of the game in one click) through the same Fearless rules, and `Z` undoes one slot at a time. `?demo=mid` opens Game 3 mid-draft with every chart populated.
 - Evaluates both comps on damage split, power-spike curve, an objective radar (Grubs, 2-Drake, Atakhan/Baron siege, side-lane 1-3-1), cohesion, and a composite draft edge.
 - Includes an opponent scouting dossier: comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets.
 - Saves up to four what-if branches per series and switches between them instantly.
@@ -28,7 +29,7 @@ between games.
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 32 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, undo, side swap, flex swap, damage and spike math, pinch-ban ranking, branches and JSON round-trip.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 37 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches and JSON round-trip.
 - **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
 - **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.
@@ -43,7 +44,8 @@ between games.
 
 - Opening the app drops you into a live Game 3 Bo5 state with 20 champions locked and a real pinch-ban decision to make.
 - Each recommendation explains itself, and each formula is documented and tested.
-- Typecheck, tests, production build and GitHub Pages build all pass.
+- One click on **Play out G3** drafts the rest of the game with the coach's own recommendations, which fills the charts and carries the new lockouts into Game 4.
+- Typecheck, tests, production build and GitHub Pages build all pass. An interactive headless-Chrome pass at 1280×800 found no overflow and no console errors, and `npm audit` reports 0 vulnerabilities.
 
 ## What we learned
 
@@ -69,5 +71,7 @@ claimed.
 ```bash
 npm install && npm run dev
 ```
+
+Add `?demo=mid` to the URL to start mid-way through Game 3.
 
 Or open the static GitHub Pages bundle in `docs/`.

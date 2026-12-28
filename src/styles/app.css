@@ -89,6 +89,7 @@ button:disabled { cursor: not-allowed; }
 .seg-label { margin-right: 6px; }
 .spacer { flex: 1; }
 .tbtn {
+  white-space: nowrap; flex: none;
   display: inline-flex; align-items: center; gap: 6px; padding: 6px 9px; border: 1px solid var(--hair-2);
   border-radius: var(--r); font: 500 11px/1 var(--f-ui); color: var(--ivory-2);
 }
@@ -185,8 +186,9 @@ button:disabled { cursor: not-allowed; }
 .seriesbar { padding: 8px 12px 8px; border-bottom: 1px solid var(--hair); background: var(--desk); }
 .sb-top { display: flex; align-items: center; gap: 4px; }
 .gtab {
+  flex: none; white-space: nowrap;
   display: grid; grid-template-columns: auto auto; column-gap: 7px; align-items: center; text-align: left;
-  height: 34px; padding: 0 10px; border: 1px solid var(--hair); border-radius: var(--r); background: var(--obsidian);
+  height: 34px; padding: 0 8px; border: 1px solid var(--hair); border-radius: var(--r); background: var(--obsidian);
 }
 .gtab .g { font: 700 19px/1 var(--f-display); grid-row: span 2; }
 .gtab .s { font: 500 8.5px/1.1 var(--f-mono); color: var(--ivory-3); letter-spacing: 0.04em; }
@@ -194,7 +196,7 @@ button:disabled { cursor: not-allowed; }
 .gtab .w { color: var(--mint); }
 .gtab .l { color: var(--red); }
 .gtab .live { color: var(--gold); }
-.sb-score { margin-left: 8px; font: 600 18px/1 var(--f-display); letter-spacing: 0.04em; }
+.sb-score { white-space: nowrap; margin-left: 8px; font: 600 18px/1 var(--f-display); letter-spacing: 0.04em; }
 .sb-score .mono { font-size: 15px; }
 .sb-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; }
 
@@ -263,7 +265,7 @@ button:disabled { cursor: not-allowed; }
 .alert .more { color: var(--ivory-3); font: 500 9.5px/1 var(--f-mono); flex: none; }
 .bench-body { min-height: 0; overflow: hidden; padding: 10px 12px; }
 
-.coach { display: grid; grid-template-columns: 1.5fr 0.95fr 0.95fr; gap: 14px; height: 100%; }
+.coach { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; height: 100%; }
 .panel-h { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 7px; }
 .panel-h .t { font: 600 12.5px/1 var(--f-display); letter-spacing: 0.08em; text-transform: uppercase; }
 .col { min-width: 0; display: flex; flex-direction: column; }
@@ -301,16 +303,16 @@ button:disabled { cursor: not-allowed; }
 .edge { font: 600 11px/1 var(--f-mono); }
 
 .charts svg text { font-family: var(--f-mono); }
-.radar-wrap { display: grid; grid-template-columns: 124px 1fr; gap: 4px; align-items: center; }
+.radar-wrap { display: grid; grid-template-columns: 104px 1fr; gap: 4px; align-items: center; }
 .rtable { width: 100%; border-collapse: collapse; font: 500 10px/1 var(--f-mono); }
 .rtable td { padding: 3px 0; border-bottom: 1px solid var(--hair); }
 .rtable td:first-child { font: 400 9.5px var(--f-ui); color: var(--ivory-2); white-space: nowrap; }
-.rtable td.n { text-align: right; width: 24px; }
+.rtable td.n { text-align: right; width: 20px; padding-left: 4px; }
 
 /* ── Scout ──────────────────────────────────────────── */
 .scout { display: grid; grid-template-columns: 1.65fr 1fr 1fr; gap: 14px; height: 100%; }
 .roster { width: 100%; border-collapse: collapse; }
-.roster td { padding: 4px 0; border-bottom: 1px solid var(--hair); vertical-align: middle; }
+.roster td { padding: 2px 0; border-bottom: 1px solid var(--hair); vertical-align: middle; }
 .roster .rl { width: 36px; font: 500 9px/1 var(--f-mono); color: var(--ivory-3); }
 .roster .hd { width: 70px; font: 600 13px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.03em; }
 .roster .ct { width: 34px; text-align: right; font: 500 10px/1 var(--f-mono); }
@@ -329,7 +331,7 @@ button:disabled { cursor: not-allowed; }
 .tend { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 8px; }
 .tend li { display: flex; justify-content: space-between; font: 400 10px/1.5 var(--f-ui); }
 .tend ul { list-style: none; margin: 4px 0 0; padding: 0; }
-.dna-notes { list-style: none; padding: 0; margin: 8px 0 0; font: 400 9.5px/1.35 var(--f-ui); color: var(--ivory-3); display: flex; flex-direction: column; gap: 3px; }
+.dna-notes { list-style: none; padding: 0; margin: 6px 0 0; font: 400 9.5px/1.3 var(--f-ui); color: var(--ivory-3); display: flex; flex-direction: column; gap: 1px; }
 .pinch { display: flex; flex-direction: column; gap: 3px; }
 .pinch-row { display: grid; grid-template-columns: 22px 1fr auto; gap: 6px; align-items: center; padding: 4px 6px; background: var(--desk); border: 1px solid var(--hair); border-radius: var(--r); text-align: left; }
 .pinch-row:hover:not(:disabled) { border-color: var(--ivory-3); }

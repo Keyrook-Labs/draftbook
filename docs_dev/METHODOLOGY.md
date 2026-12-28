@@ -104,6 +104,17 @@ Candidates must fit one of `A`'s open roles (primary role first, then flex).
 
 Ties are broken alphabetically by champion id, so the ranking is stable.
 
+### Step and Play out
+
+**Step** (`N`) locks `recommendNextSlot`: the #1 entry of the ranking above. If
+no candidate scores (for example, no open champion fits an open role), it falls
+back to the first legal champion by id. **Play out** repeats Step until the
+active game reaches 20/20. Each lock goes through the same `act` command as a
+manual click, so Fearless rules hold at every slot. Because the ranking is
+deterministic, the same series always plays out the same way, and `Z` undoes
+one action at a time. `?demo=mid` is the Apex Bo5 preset played forward 11
+slots this way (BP1 through RP4).
+
 ## 5. Comp evaluation
 
 ### Damage split

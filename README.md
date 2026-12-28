@@ -3,6 +3,14 @@
 **Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
+![Mid-draft desk: Game 3 after RP4, with damage split, power-spike curve, objective radar and comp cohesion live](docs_dev/screenshot-board.png)
+
+| Scout · APX dossier | A4 landscape stage sheet |
+|---|---|
+| ![Scout tab: Apex Legion comfort pools by tier, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable stage sheet at #/sheet](docs_dev/screenshot-sheet.png) |
+
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid`; the scout shot is the default Game 3 BP1 state.
+
 ![Architecture](docs_dev/ARCHITECTURE.svg)
 
 ## The problem
@@ -25,6 +33,7 @@ DRAFTBOOK answers those questions live during the draft.
 - **Fearless modes.** Hard (both teams locked), Soft (own picks locked), and Standard. Locked champions carry a gold `LOCKED G1` / `LOCKED G2` badge and cannot be drafted.
 - **Fearless pool watch.** A per-role pip strip for both teams shows open, locked and used comfort picks plus the remaining Tier-1 count. An alert fires when a role is down to two picks, e.g. *"Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta"*.
 - **Draft coach.** Ranks the top five picks or bans for the slot on the clock. Every point is explained (`+14 Tier-1 meta pick`, `+18.7 Denies Kairo comfort (BOT)`, `+10 Fixes AP damage gap`, `−6 Burns scarce G4 MID comfort`). Click a recommendation to lock it in.
+- **Step / Play out.** Two buttons in the series bar play the draft forward with Draftbook's own #1 recommendation: **Step** (or `N`) locks one slot, **Play out G3** finishes the active game in one click. Both run through the same rules engine as a manual lock, so Fearless is enforced at every slot, and `Z` undoes one action at a time.
 - **Comp evaluator.** Damage split with full-AD/full-AP flags, Early/Mid/Late power-spike curve, an objective radar (6-min Grubs, 2-Drake stack, Atakhan/Baron siege, side-lane 1-3-1), cohesion checks and a composite draft edge.
 - **Scout dossier.** Opponent comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets that re-rank as Fearless narrows the pools.
 - **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly.
@@ -47,6 +56,8 @@ it is GRID or official match data. Scoring formulas are documented in
 | Cloud9 Red vs Vanguard Five (Bo3) | Game 2 counter-pick prep after a G1 loss |
 | Clean Slate Bo5 Scrim Sandbox | Empty board |
 
+For demos and visual checks, open the app with **`?demo=mid`** (for example `http://localhost:5173/?demo=mid`). It loads the Apex Bo5 with Game 3 auto-played by the #1 recommendation through BP1, RP1, RP2, BP2, BP3, RP3, RB4, BB4, RB5, BB5 and RP4: all 10 bans and 7 picks are in, and C9 is on the clock at BP4. The result is deterministic, and changes made in demo mode are never written to saved state.
+
 ## Keyboard shortcuts
 
 | Key | Action |
@@ -55,6 +66,7 @@ it is GRID or official match data. Scoring formulas are documented in
 | `1`–`5` / `0` | Filter Top / Jgl / Mid / Bot / Sup / all |
 | `← →` `↑ ↓` | Move the highlighted champion |
 | `Enter` | Lock the highlighted champion into the active slot |
+| `N` | Step: lock Draftbook's #1 recommendation |
 | `Z` | Undo one draft step |
 | `Esc` | Clear search and cancel a pending role swap |
 
@@ -64,11 +76,11 @@ it is GRID or official match data. Scoring formulas are documented in
 src/
   engine/types.ts      Plain serialisable domain types
   engine/draft.ts      Pure draft engine: sequence, Fearless locks, undo, swaps, branches, JSON
-  engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations
-  engine/draft.test.ts Vitest suite (32 tests)
+  engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations, Step/Play out
+  engine/draft.test.ts Vitest suite (37 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
-  state.ts             React state + localStorage persistence
+  state.ts             React state + localStorage persistence, ?demo=mid
   components/          Side columns, series bar, champion pool, workbench, charts, stage sheet
   styles/              Broadcast desk CSS + print sheet CSS
 ```
@@ -85,14 +97,14 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest
+npm test             # vitest (37 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid`, the Scout and Branches & Plan tabs, the JSON modal and the stage sheet, with no console errors. `npm audit` reports 0 vulnerabilities.
 
-Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
+Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 
 ## License
 

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { CHAMPIONS, champ } from '../data/champions';
-import { CLOUD9, PRESETS, buildPreset } from '../data/presets';
+import { CLOUD9, DEMO_MID_STEPS, PRESETS, buildPreset, demoMidSeries } from '../data/presets';
 import {
   DRAFT_SEQUENCE,
   DraftError,
@@ -31,6 +31,8 @@ import {
   undo,
 } from './draft';
 import {
+  autoFill,
+  autoStep,
   cohesion,
   damageSplit,
   depletionAlerts,
@@ -40,6 +42,7 @@ import {
   pinchValue,
   poolStatus,
   recommend,
+  recommendNextSlot,
   spikeCurve,
 } from './macro';
 import type { Series, TeamProfile } from './types';
@@ -390,7 +393,80 @@ describe('series branching, format and JSON round-trip', () => {
   });
 });
 
-// ── 7. Data & CSS hygiene ───────────────────────────────────────────────────
+// ── 7. Autopilot (Step / Play out) and ?demo=mid ───────────────────────────
+
+describe('autopilot step, play-out and ?demo=mid', () => {
+  const apex = buildPreset('c9-vs-apx-bo5');
+
+  it('Step locks exactly the #1 ranked recommendation into the active slot', () => {
+    const top = recommend(apex, 1)[0];
+    expect(recommendNextSlot(apex)).toEqual(top);
+    const next = autoStep(apex);
+    expect(activeGame(next).actions).toEqual([...activeGame(apex).actions, top.champ]);
+    expect(currentStep(activeGame(next))?.label).toBe('RP1');
+    expect(activeGame(apex).actions).toHaveLength(6); // input untouched
+  });
+
+  it('Play out completes the active game legally, deterministically, and leaves other games alone', () => {
+    const a = autoFill(apex);
+    const b = autoFill(apex);
+    expect(a).toEqual(b);
+    const g = activeGame(a);
+    expect(isComplete(g)).toBe(true);
+    expect(new Set(g.actions).size).toBe(20);
+    expect(Object.keys(g.roles.blue).sort()).toEqual(['BOT', 'JGL', 'MID', 'SUP', 'TOP']);
+    expect(Object.keys(g.roles.red).sort()).toEqual(['BOT', 'JGL', 'MID', 'SUP', 'TOP']);
+    expect(a.games.slice(0, 2)).toEqual(apex.games.slice(0, 2));
+    expect(a.games.slice(3)).toEqual(apex.games.slice(3));
+    // Hard Fearless held at every slot: the replay through the rules engine accepts it.
+    expect(() => fromJSON(toJSON(a))).not.toThrow();
+    // Each step matches what Step would have done one slot at a time.
+    let s = apex;
+    for (let i = 6; i < 20; i++) s = autoStep(s);
+    expect(activeGame(s).actions).toEqual(g.actions);
+    // No-op once complete; recommendNextSlot reports nothing left.
+    expect(autoStep(a)).toBe(a);
+    expect(recommendNextSlot(a)).toBeNull();
+  });
+
+  it('Undo rolls a play-out back one slot at a time to the exact starting state', () => {
+    let s = autoFill(apex);
+    for (let i = 0; i < 14; i++) s = undo(s);
+    expect(activeGame(s)).toEqual(activeGame(apex));
+  });
+
+  it('a played-out G3 feeds Game 4 Fearless locks and depletion', () => {
+    const done = setActive(setWinner(autoFill(apex), 2, 'home'), 3);
+    expect(fearlessLocks(done, 3, 'home').size).toBe(30);
+    expect(fearlessLocks(done, 3, 'away').size).toBe(30);
+    const before = poolStatus(setActive(apex, 3), 'away').reduce((n, r) => n + r.alive, 0);
+    const after = poolStatus(done, 'away').reduce((n, r) => n + r.alive, 0);
+    expect(after).toBeLessThan(before);
+    expect(recommend(done, 3).length).toBe(3);
+  });
+
+  it('?demo=mid lands on Apex G3 after RP4: 10 bans, 7 picks, C9 on the clock for BP4', () => {
+    const d = demoMidSeries();
+    const g = activeGame(d);
+    expect(d.active).toBe(2);
+    expect(g.actions).toHaveLength(6 + DEMO_MID_STEPS);
+    expect(currentStep(g)?.label).toBe('BP4');
+    expect(gamePicks(g).blue).toHaveLength(3);
+    expect(gamePicks(g).red).toHaveLength(4);
+    expect(DRAFT_SEQUENCE.slice(0, g.actions.length).filter((x) => x.kind === 'ban')).toHaveLength(10);
+    expect(g.actions.slice(0, 6)).toEqual(activeGame(apex).actions);
+    expect(d).toEqual(demoMidSeries()); // deterministic
+    expect(d.games.slice(0, 2)).toEqual(apex.games.slice(0, 2));
+    expect(fromJSON(toJSON(d))).toEqual(d);
+    const ev = evaluate(d);
+    expect(ev.blue.curve).not.toBeNull();
+    expect(ev.red.curve).not.toBeNull();
+    expect(ev.blue.cohesion.length + ev.red.cohesion.length).toBeGreaterThan(0);
+    expect(ev.blue.radar.grubs).toBeGreaterThan(0);
+  });
+});
+
+// ── 8. Data & CSS hygiene ───────────────────────────────────────────────────
 
 describe('dataset and anti-AI-slop CSS hygiene', () => {
   it('ships 65+ champions with complete, consistent coaching metadata', () => {

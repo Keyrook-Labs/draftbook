@@ -19,7 +19,7 @@ export function DamageBar({ who, cls, d }: { who: string; cls: string; d: Damage
   );
 }
 
-export function SpikeChart({ blue, red, width = 236, height = 108 }: { blue: SpikeCurve | null; red: SpikeCurve | null; width?: number; height?: number }) {
+export function SpikeChart({ blue, red, width = 236, height = 108, fluid = false }: { blue: SpikeCurve | null; red: SpikeCurve | null; width?: number; height?: number; fluid?: boolean }) {
   const pad = { l: 24, r: 10, t: 8, b: 20 };
   const w = width - pad.l - pad.r;
   const h = height - pad.t - pad.b;
@@ -29,7 +29,7 @@ export function SpikeChart({ blue, red, width = 236, height = 108 }: { blue: Spi
   const y = (v: number) => pad.t + h - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * h;
   const line = (c: SpikeCurve) => [c.early, c.mid, c.late].map((v, i) => `${xs[i]},${y(v)}`).join(' ');
   return (
-    <svg width={width} height={height} role="img" aria-label="Power spike curve">
+    <svg width={fluid ? '100%' : width} height={fluid ? undefined : height} viewBox={`0 0 ${width} ${height}`} style={fluid ? { maxWidth: width, display: 'block' } : undefined} role="img" aria-label="Power spike curve">
       {[40, 60, 80, 100].map((v) => (
         <g key={v}>
           <line x1={pad.l} x2={width - pad.r} y1={y(v)} y2={y(v)} stroke={HAIR} />
@@ -43,21 +43,27 @@ export function SpikeChart({ blue, red, width = 236, height = 108 }: { blue: Spi
           {t}
         </text>
       ))}
-      {[blue, red].map((c, k) =>
-        c ? (
+      {[blue, red].map((c, k) => {
+        if (!c) return null;
+        const vals = [c.early, c.mid, c.late];
+        const rival = k ? blue : red;
+        const rv = rival ? [rival.early, rival.mid, rival.late] : null;
+        // The higher line labels above its point, the lower one below, so values never collide.
+        const above = (i: number) => !rv || vals[i] > rv[i] || (vals[i] === rv[i] && k === 0);
+        return (
           <g key={k}>
             <polyline points={line(c)} fill="none" stroke={k ? RED : BLUE} strokeWidth="1.75" />
-            {[c.early, c.mid, c.late].map((v, i) => (
+            {vals.map((v, i) => (
               <g key={i}>
                 <rect x={xs[i] - 2.5} y={y(v) - 2.5} width="5" height="5" fill={k ? RED : BLUE} />
-                <text x={xs[i] + (i === 2 ? -6 : 6)} y={y(v) + (k ? 11 : -5)} fontSize="8.5" fill={k ? RED : BLUE} textAnchor={i === 2 ? 'end' : 'start'}>
+                <text x={xs[i] + (i === 2 ? -6 : 6)} y={y(v) + (above(i) ? -5 : 11)} fontSize="8.5" fill={k ? RED : BLUE} textAnchor={i === 2 ? 'end' : 'start'}>
                   {Math.round(v)}
                 </text>
               </g>
             ))}
           </g>
-        ) : null,
-      )}
+        );
+      })}
     </svg>
   );
 }

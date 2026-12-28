@@ -1,6 +1,9 @@
 import { CHAMPIONS, champ } from '../data/champions';
 import {
+  DraftError,
+  act,
   activeGame,
+  canAct,
   currentStep,
   fearlessLocks,
   gamePicks,
@@ -487,4 +490,35 @@ export function pinchBanTargets(series: Series, target: TeamKey, limit = 6, gi =
     .filter((x) => x.value > 0)
     .sort((a, b) => b.value - a.value || a.champ.localeCompare(b.champ))
     .slice(0, limit);
+}
+
+// ── Autopilot: play the draft forward with Draftbook's own top recommendation ─
+
+/**
+ * The single move Draftbook would make in the active slot: the #1 ranked
+ * recommendation, or (if no candidate scores) the first legal champion by id.
+ * Returns null once the active game's draft is complete.
+ */
+export function recommendNextSlot(series: Series): Recommendation | null {
+  const g = activeGame(series);
+  const step = currentStep(g);
+  if (!step) return null;
+  const top = recommend(series, 1)[0];
+  if (top && canAct(series, top.champ).ok) return top;
+  const legal = CHAMPIONS.map((c) => c.id).sort().find((id) => canAct(series, id).ok);
+  if (!legal) throw new DraftError(`No legal champion left for ${step.label}`);
+  return { champ: legal, kind: step.kind, role: null, score: 0, reasons: [{ label: 'Only legal option', value: 0 }] };
+}
+
+/** Lock the top recommendation into the active slot. No-op on a complete draft. */
+export function autoStep(series: Series): Series {
+  const rec = recommendNextSlot(series);
+  return rec ? act(series, rec.champ) : series;
+}
+
+/** Play the active game forward with `autoStep`, at most `steps` actions (default: to the end). */
+export function autoFill(series: Series, steps = Infinity): Series {
+  let s = series;
+  for (let i = 0; i < steps && currentStep(activeGame(s)); i++) s = autoStep(s);
+  return s;
 }

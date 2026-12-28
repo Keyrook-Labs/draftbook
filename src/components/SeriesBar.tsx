@@ -1,4 +1,4 @@
-import { ArrowLeftRight, Trophy } from 'lucide-react';
+import { ArrowLeftRight, FastForward, StepForward, Trophy } from 'lucide-react';
 import { DRAFT_SEQUENCE, currentStep, gamePicks, isComplete, seriesScore, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { Series, TeamKey } from '../engine/types';
 
@@ -7,9 +7,13 @@ interface Props {
   onSelect: (gi: number) => void;
   onSwapSides: () => void;
   onWinner: (team: TeamKey | null) => void;
+  /** Lock Draftbook's #1 recommendation into the active slot. */
+  onStep: () => void;
+  /** Auto-play the rest of the active game with the #1 recommendation at every slot. */
+  onPlayOut: () => void;
 }
 
-export function SeriesBar({ series, onSelect, onSwapSides, onWinner }: Props) {
+export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onPlayOut }: Props) {
   const g = series.games[series.active];
   const step = currentStep(g);
   const score = seriesScore(series);
@@ -60,8 +64,18 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner }: Props) {
             </button>
           )}
           {!complete && (
-            <button className="tbtn" onClick={onSwapSides} disabled={g.actions.length > 0} title={g.actions.length > 0 ? 'Side swap is only available before the first ban' : 'Swap Blue/Red for this game'}>
-              <ArrowLeftRight size={12} /> Swap sides
+            <>
+              <button className="tbtn" onClick={onStep} title="Lock Draftbook's #1 recommendation into this slot (N)">
+                <StepForward size={12} /> Step
+              </button>
+              <button className="tbtn" onClick={onPlayOut} title={`Play out the rest of Game ${g.n} with Draftbook's #1 recommendation at every slot. Z steps back one action at a time.`}>
+                <FastForward size={12} /> Play out G{g.n}
+              </button>
+            </>
+          )}
+          {g.actions.length === 0 && (
+            <button className="tbtn" onClick={onSwapSides} aria-label="Swap sides" title="Swap sides: flip Blue/Red for this game (only before the first ban)">
+              <ArrowLeftRight size={12} />
             </button>
           )}
         </div>

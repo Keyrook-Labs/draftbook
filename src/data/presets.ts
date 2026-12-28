@@ -1,4 +1,5 @@
 import { createSeries, playGame, setActive } from '../engine/draft';
+import { autoFill } from '../engine/macro';
 import type { MacroDNA, Player, PoolEntry, PoolTier, Role, Series, TeamProfile } from '../engine/types';
 
 /**
@@ -202,4 +203,15 @@ export const PRESETS: Preset[] = [
 export function buildPreset(id: string): Series {
   const p = PRESETS.find((x) => x.id === id) ?? PRESETS[0];
   return p.build();
+}
+
+/**
+ * `?demo=mid`: the Apex Bo5 with Game 3 auto-played by Draftbook's own top
+ * recommendations through BP1 … RP4 (all 10 bans, 7 picks), so the charts,
+ * radar and cohesion are populated and C9 is on the clock for BP4.
+ */
+export const DEMO_MID_STEPS = 11;
+
+export function demoMidSeries(): Series {
+  return autoFill(apexSeries(), DEMO_MID_STEPS);
 }

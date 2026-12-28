@@ -41,11 +41,11 @@
 .sh-locks td.tm { width: 52px; }
 .sh-locks td.tm.blue small { color: #0079A8; }
 .sh-locks td.tm.red small { color: #B42632; }
-.sh-locks td.bans { font: 400 9px/1.2 'DM Sans', sans-serif; text-transform: none; color: #6B665C; width: 230px; }
+.sh-locks td.bans { display: table-cell; font: 400 9px/1.2 'DM Sans', sans-serif; text-transform: none; color: #6B665C; width: 230px; }
 .sh-locks td.res { font: 600 11px/1 "JetBrains Mono", monospace; width: 60px; text-align: right; }
 
 .sh-grid { display: grid; grid-template-columns: 1fr 1.25fr 1fr; gap: 7mm; flex: 1; min-height: 0; }
-.sh-pinch { margin: 0; padding: 0 0 0 16px; display: flex; flex-direction: column; gap: 5px; }
+.sh-pinch { margin: 0; padding: 0; display: flex; flex-direction: column; gap: 5px; }
 .sh-pinch li { display: grid; grid-template-columns: 1fr auto; column-gap: 6px; }
 .sh-pinch b { font: 700 14px/1 'Barlow Condensed', sans-serif; text-transform: uppercase; }
 .sh-pinch span { font-weight: 600; color: #8C6A1F; }
@@ -58,6 +58,15 @@
 .sh-dna b { font-family: 'JetBrains Mono', monospace; font-weight: 600; float: right; }
 .sh-bullets { margin: 6px 0 0; padding-left: 14px; font-size: 9.5px; color: #3A3E46; }
 .sh-foot { display: flex; justify-content: space-between; font: 400 8px/1 'JetBrains Mono', monospace; color: #6B665C; border-top: 1px solid #BDB8AE; padding-top: 3mm; }
+
+/* On short screens, preview the full A4 page without scrolling; print stays 1:1. */
+@media screen and (max-height: 900px) {
+  .sheet-root { padding: 8px 0; }
+  .sheet-tools { margin-bottom: 6px; }
+  .sheet-tools button { padding: 5px 10px; }
+  .paper { zoom: 0.9; }
+  .sheet-tools { width: calc(297mm * 0.9); }
+}
 
 @media print {
   .sheet-root { background: #FFFFFF; padding: 0; }
