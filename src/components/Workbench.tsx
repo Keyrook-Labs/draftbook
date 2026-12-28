@@ -1,9 +1,10 @@
-import { AlertTriangle, Check, CircleDashed, GitBranch, Save, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { AlertTriangle, Check, CircleDashed } from 'lucide-react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
-import { MAX_BRANCHES, currentStep, gamePicks, sideOfTeam, teamOnSide } from '../engine/draft';
+import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { CohesionItem, DepletionAlert, DraftEval, Recommendation, RolePool, SeriesAttrition } from '../engine/macro';
-import { ROLES, type Series, type TeamKey } from '../engine/types';
+import type { Series, TeamKey } from '../engine/types';
+import { BranchesTab, type PlanView } from './BranchesTab';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
 import { Emblem, RoleCrest } from './Glyphs';
 
@@ -25,6 +26,7 @@ interface Props {
   onLoadBranch: (id: string) => void;
   onDeleteBranch: (id: string) => void;
   onNotes: (text: string) => void;
+  onCompare: () => [string, string] | null;
 }
 
 const fmt = (v: number) => (v > 0 ? `+${v}` : `${v}`);
@@ -32,18 +34,48 @@ const fmt = (v: number) => (v > 0 ? `+${v}` : `${v}`);
 export function Workbench(p: Props) {
   const { series } = p;
   const opp = series.away;
+  const g = series.games[series.active];
+  const [planView, setPlanView] = useState<PlanView>('compare');
+  const [pair, setPair] = useState<[string, string] | null>(null);
+
+  // ── Coach progression: read the coach, check the scout, compare two plans. Restarts each game. ──
+  const gameKey = `${series.id}:${g.n}`;
+  const [seen, setSeen] = useState<ReadonlySet<string>>(() => new Set());
+  const seenKey = `${gameKey}:${p.tab}`;
+  useEffect(() => setSeen((x) => (x.has(seenKey) ? x : new Set(x).add(seenKey))), [seenKey]);
+  const visited = (t: BenchTab) => t !== p.tab && seen.has(`${gameKey}:${t}`);
+  const done: Record<BenchTab, boolean> = {
+    coach: visited('coach'),
+    scout: visited('scout'),
+    plan: series.branches.filter((b) => b.game === g.n).length >= 2,
+  };
+  const next = (['coach', 'scout', 'plan'] as const).find((t) => !done[t] && t !== p.tab);
+
+  const tabButton = (t: BenchTab, n: number, hint: string, children: ReactNode) => {
+    const state = done[t] ? 'done' : t === p.tab ? 'on' : t === next ? 'next' : 'idle';
+    return (
+      <button className="btab" role="tab" aria-selected={p.tab === t} onClick={() => p.setTab(t)} title={`Step ${n} of 3 · ${hint}${done[t] ? ' · done' : ''}`}>
+        <span className={`step-badge ${state}`} aria-hidden="true">
+          {state === 'done' ? <Check size={9} strokeWidth={3.5} /> : n}
+        </span>
+        {children}
+      </button>
+    );
+  };
+
   return (
     <section className="bench" aria-label="Macro intelligence workbench">
       <div className="bench-tabs" role="tablist">
-        <button className="btab" role="tab" aria-selected={p.tab === 'coach'} onClick={() => p.setTab('coach')}>
-          Draft Coach
-        </button>
-        <button className="btab" role="tab" aria-selected={p.tab === 'scout'} onClick={() => p.setTab('scout')}>
-          Scout · {opp.tag}
-        </button>
-        <button className="btab" role="tab" aria-selected={p.tab === 'plan'} onClick={() => p.setTab('plan')}>
-          Branches & Plan <span className="mono muted">{series.branches.length}/{MAX_BRANCHES}</span>
-        </button>
+        {tabButton('coach', 1, 'Read the ranked picks and bans', 'Draft Coach')}
+        {tabButton('scout', 2, `Check ${opp.tag} pools, bans and pinch targets`, `Scout · ${opp.tag}`)}
+        {tabButton(
+          'plan',
+          3,
+          'Compare two plans before you lock',
+          <>
+            Branches & Plan <span className="mono muted">{series.branches.length}/{MAX_BRANCHES}</span>
+          </>,
+        )}
         {p.alerts.length > 0 && (
           <div className="alert" role="status" title={p.alerts.map((a) => a.text).join('\n')}>
             <AlertTriangle size={13} style={{ flex: 'none' }} />
@@ -55,7 +87,7 @@ export function Workbench(p: Props) {
       <div className="bench-body">
         {p.tab === 'coach' && <Coach {...p} />}
         {p.tab === 'scout' && <Scout {...p} />}
-        {p.tab === 'plan' && <Plan {...p} />}
+        {p.tab === 'plan' && <BranchesTab {...p} view={planView} setView={setPlanView} pair={pair} setPair={setPair} />}
       </div>
     </section>
   );
@@ -118,7 +150,7 @@ function Coach({ series, recs, ev, onLock }: Props) {
         <div className="panel-h">
           <span className="t">Damage profile</span>
           <span className="edge" title="Composite = 0.5·radar + 0.3·spikes + 0.2·cohesion">
-            <span className="edge-k">Edge</span> <span className={ev.edge >= 0 ? 'c-blue' : 'c-red'}>{edgeSide} {ev.edge >= 0 ? '+' : '−'}{Math.abs(ev.edge).toFixed(1)}</span>
+            <span className="edge-k">Edge</span> <span className={ev.edge >= 0 ? 'c-blue' : 'c-red'}>{edgeSide} +{Math.abs(ev.edge).toFixed(1)}</span>
           </span>
         </div>
         <div className="dmg">
@@ -303,165 +335,5 @@ function Scout({ series, oppPools, pinch, canBanNow, onLock }: Props) {
         </div>
       </div>
     </div>
-  );
-}
-
-function Plan({ series, attrition, onSaveBranch, onLoadBranch, onDeleteBranch, onNotes }: Props) {
-  const [label, setLabel] = useState('');
-  const g = series.games[series.active];
-  const full = series.branches.length >= MAX_BRANCHES;
-  return (
-    <div className="plan">
-      <div className="col">
-        <div className="panel-h">
-          <span className="t">What-if branches</span>
-          <span className="label">Snapshot G{g.n} · switch instantly</span>
-        </div>
-        <form
-          className="save-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            onSaveBranch(label);
-            setLabel('');
-          }}
-        >
-          <input className="field" style={{ flex: 1 }} value={label} onChange={(e) => setLabel(e.target.value)} placeholder={`Branch label, e.g. "Pinch Bot" or "Dive Comp"`} maxLength={28} aria-label="Branch label" />
-          <button className="tbtn primary" type="submit" disabled={full}>
-            <Save size={12} /> Save G{g.n} branch
-          </button>
-        </form>
-        <div className="branches">
-          {Array.from({ length: MAX_BRANCHES }, (_, i) => {
-            const b = series.branches[i];
-            if (!b) return <div key={i} className="branch slot-empty">empty slot {String.fromCharCode(65 + i)}</div>;
-            const bg = { ...g, blueTeam: b.blueTeam, actions: b.actions, roles: b.roles };
-            const p = gamePicks(bg);
-            const cur = b.game === g.n && b.actions.join() === g.actions.join() && b.blueTeam === g.blueTeam;
-            const blueTag = b.blueTeam === 'home' ? series.home.tag : series.away.tag;
-            const redTag = b.blueTeam === 'home' ? series.away.tag : series.home.tag;
-            return (
-              <div key={b.id} className={`branch${cur ? ' cur' : ''}`}>
-                <div className="bl">
-                  <GitBranch size={11} /> {b.label}
-                </div>
-                <div className="bm">
-                  G{b.game} · {b.actions.length}/20 {cur ? '· ACTIVE' : ''}
-                </div>
-                <ol>
-                  {ROLES.map((r) => (
-                    <li key={r}>
-                      <span className="c-blue">{b.roles.blue[r] ? champ(b.roles.blue[r] as string).short : '—'}</span>
-                      <span className="c-red">{b.roles.red[r] ? champ(b.roles.red[r] as string).short : '—'}</span>
-                    </li>
-                  ))}
-                </ol>
-                <div className="bm">
-                  <span className="c-blue">{blueTag}</span> {p.blue.length}/5 · <span className="c-red">{redTag}</span> {p.red.length}/5
-                </div>
-                <div className="ba">
-                  <button className="tbtn" onClick={() => onLoadBranch(b.id)} disabled={cur}>
-                    Load
-                  </button>
-                  <button className="tbtn" onClick={() => onDeleteBranch(b.id)} aria-label={`Delete ${b.label}`}>
-                    <Trash2 size={11} />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-      <div className="col">
-        <Attrition series={series} a={attrition} />
-        <div className="panel-h">
-          <span className="t">Macro gameplan notes</span>
-          <span className="label">On stage sheet</span>
-        </div>
-        <textarea className="field" value={series.notes} onChange={(e) => onNotes(e.target.value)} placeholder="Level-1, grubs vs drake call, Atakhan setup, side-lane assignments…" aria-label="Gameplan notes" />
-      </div>
-    </div>
-  );
-}
-
-const MODE_UNIT: Record<Series['mode'], string> = {
-  hard: 'locked for both teams',
-  soft: 'locked per team',
-  standard: 'Standard: no lockouts',
-};
-
-function Attrition({ series, a }: { series: Series; a: SeriesAttrition }) {
-  const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
-  const per = a.max / series.format || 1;
-  const byTeam = (t: TeamKey) => a.roles.filter((r) => r.team === t);
-  const away = byTeam('away');
-  const home = byTeam('home');
-  const crit = a.critical;
-  return (
-    <div className="attr">
-      <div className="panel-h">
-        <span className="t">Series attrition G1→G{series.format}</span>
-        <span className="label">{MODE_UNIT[a.mode]}</span>
-      </div>
-      <div className="attr-bar" style={{ gridTemplateColumns: `repeat(${series.format}, 1fr)` }} aria-label="Cumulative Fearless lockout by game">
-        {a.games.map((g) => (
-          <div key={g.n} className={`attr-seg ${g.status}${g.n === series.games[series.active].n ? ' cur' : ''}`} title={`G${g.n}: +${g.added} → ${g.locked} ${g.status === 'projected' ? '(projected)' : ''}`}>
-            <b className="mono">{g.locked}</b>
-            <span className="track">
-              <i style={{ width: `${Math.min(100, (100 * g.added) / per)}%` }} />
-            </span>
-            <small>G{g.n}{g.status === 'live' ? ' live' : g.status === 'projected' ? ' proj.' : ''}</small>
-          </div>
-        ))}
-      </div>
-      <table className="attr-roles">
-        <thead>
-          <tr>
-            <th />
-            <th className="c-red">{tagOf('away')} pool</th>
-            <th className="c-blue">{tagOf('home')} pool</th>
-            <th>Meta</th>
-          </tr>
-        </thead>
-        <tbody>
-          {ROLES.map((r, i) => {
-            const o = away[i];
-            const h = home[i];
-            return (
-              <tr key={r}>
-                <td className="rl">
-                  <RoleCrest role={r} size={10} /> {r}
-                </td>
-                <PoolPips x={o} />
-                <PoolPips x={h} />
-                <td className="mt mono" title={`Tier-1/2 ${r} champions still unlocked for ${tagOf('home')} after this game`}>
-                  {h?.metaOpen ?? 0}/{h?.metaTotal ?? 0}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      <div className={`attr-crit${crit ? (crit.severity === 'critical' ? ' c-gold' : '') : ' c-mint'}`}>
-        {crit
-          ? `${tagOf(crit.team)} ${crit.role} runs dry first: ${crit.alive} pool pick${crit.alive === 1 ? '' : 's'} left${crit.emptyBy ? ` → empty by G${crit.emptyBy}` : ''}`
-          : a.mode === 'standard'
-            ? 'No Fearless lockouts in Standard draft'
-            : `No role pool at risk before G${series.format}`}
-      </div>
-    </div>
-  );
-}
-
-function PoolPips({ x }: { x?: SeriesAttrition['roles'][number] }) {
-  if (!x) return <td />;
-  return (
-    <td className={`pp ${x.severity}`} title={`${x.player}: ${x.alive}/${x.total} pool picks alive after this game`}>
-      <span className="pips">
-        {Array.from({ length: x.total }, (_, k) => (
-          <i key={k} className={`pip ${k < x.alive ? 'open' : 'locked'}`} />
-        ))}
-      </span>
-      <span className="n mono">{x.alive}</span>
-    </td>
   );
 }

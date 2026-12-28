@@ -7,11 +7,13 @@ Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Sco
 
 ![Mid-draft desk: Game 3 after RP4, with the 30-second turn clock, Copy Discord Brief, a Fearless lock provenance card on Orianna, damage split, power-spike curve, objective radar and comp cohesion](docs_dev/screenshot-board.png)
 
+![Branches & Plan comparing two what-if drafts side by side: draft edge -1.3 against -1.8, Gragas and Tristana against Ornn and Jhin highlighted by role, damage split and power-spike shift, and the Game 4 Fearless fallout with Cloud9's Top pool down to one pick](docs_dev/screenshot-branches.png)
+
 | Scout · APX dossier | A4 landscape stage sheet |
 |---|---|
 | ![Scout tab: Apex Legion comfort pools by tier, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable stage sheet at #/sheet](docs_dev/screenshot-sheet.png) |
 
-Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna; the scout shot is the default Game 3 BP1 state.
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` with the lock provenance card open on Orianna, and the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**. The scout shot is the default Game 3 BP1 state.
 
 ![Import Match Data tab with the sample Pro CSV parsed into a live scouting profile preview](docs_dev/screenshot-import.png)
 
@@ -44,6 +46,8 @@ DRAFTBOOK answers those questions live during the draft.
 - **Comp evaluator.** Damage split with full-AD/full-AP flags, Early/Mid/Late power-spike curve, an objective radar (6-min Grubs, 2-Drake stack, Atakhan/Baron siege, side-lane 1-3-1), cohesion checks and a composite draft edge.
 - **Scout dossier.** Opponent comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets that re-rank as Fearless narrows the pools.
 - **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly.
+- **Side-by-side branch comparison.** Once two branches exist, Branches & Plan shows them as A and B: the draft-edge delta (`Blue −1.3 vs −1.8 → −0.5`), picks by role with differences highlighted, the AD / AP / True split, the power-spike window shift, and the Fearless fallout: which champions each line alone burns for later games, and which role pools drop under two comfort picks. With fewer than two branches, **Save Current + Compare Alternate** builds the pair in one click: the current draft played out with the coach's #1 picks, against the one plan you saved, or against a line where your side takes its next-best option at every remaining pick.
+- **Guided coach tabs.** The three coach-deck tabs are numbered 1 to 3 (read the coach, check the scout, compare two plans) and tick off as you go, per game.
 - **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: series lockouts by game, pinch-ban targets, role pool depletion, and the macro gameplan.
 - **Match-data importer.** The `JSON` button opens Import / Export. Its second tab, **Import Match Data (GRID JSON / Pro CSV)**, parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load sample Pro CSV** fills in a 12-game synthetic log so the parse can be checked in one click; **Load as opponent scouting profile** swaps it into the active series without touching the draft. Malformed rows are rejected with a line number.
 - **Tactical callout.** Hovering or focusing an open champion shows a floating card: archetype and Early/Mid/Late spikes, synergy with your current picks, matchups into drafted enemies (`+ Punishes Smolder weak early lane`, `− Blind risk: Karma & Nami still open`), and the Fearless cost for the rest of the series (`Leaves 5 Support Engage picks for G4–G5`, `Denies Halberd's last Signature SUP for the series`). The card is fixed-position and clamped to the viewport, so the layout never moves.
@@ -75,10 +79,12 @@ For demos and visual checks, open the app with **`?demo=mid`** (for example `htt
 | `/` or `⌘K` / `Ctrl+K` | Focus champion search |
 | `1`–`5` / `0` | Filter Top / Jgl / Mid / Bot / Sup / all |
 | `← →` `↑ ↓` | Move the highlighted champion |
-| `Enter` | Lock the highlighted champion into the active slot |
+| `Enter` | Lock the highlighted champion into the active slot. A focused button, tab or dropdown keeps its own `Enter` |
 | `N` | Step: lock Draftbook's #1 recommendation |
 | `Z` | Undo one draft step |
 | `Esc` | Clear search, cancel a pending role swap and dismiss the hover card |
+
+`Tab` moves focus between controls. Mouse clicks do not leave focus on a button, so `Enter` after a click still locks the highlighted champion.
 
 ## Architecture
 
@@ -89,13 +95,14 @@ src/
   engine/macro.ts      Pure evaluator: damage, spikes, radar, cohesion, pools, pinch, recommendations, Step/Play out,
                        tactical callout, series attrition
   engine/importer.ts   Pro CSV + GRID-style JSON → opponent scouting profile
+  engine/branchDiff.ts Side-by-side branch comparator and the one-click alternate line
   engine/brief.ts      Discord Markdown series brief
   engine/turnClock.ts  30-second turn clock (time is passed in, so it is deterministic)
-  engine/draft.test.ts Vitest suite (59 tests)
+  engine/draft.test.ts Vitest suite (68 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid
-  components/          Side columns, series bar, champion pool, workbench, charts, stage sheet
+  components/          Side columns, series bar, champion pool, workbench, branch comparator, charts, stage sheet
   styles/              Broadcast desk CSS + print sheet CSS
 ```
 
@@ -111,12 +118,12 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (59 tests)
+npm test             # vitest (68 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid` (with tactical callouts on edge tiles and provenance cards on all 20 locked tiles), the turn clock in its amber and `TIME` states, every preset, the Scout and Branches & Plan tabs, the Import / Export modal with the sample CSV loaded, the Scout tab after import, and the stage sheet, with no console errors. `npm audit` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. That was checked in headless Chrome across the default board, `?demo=mid` (with tactical callouts on edge tiles and provenance cards on all 20 locked tiles), the turn clock in its amber and `TIME` states, every preset, the Scout tab, both Branches & Plan views (including branch comparisons across games, sides, ban-only differences and an imported opponent), the Import / Export modal with the sample CSV loaded, and the stage sheet, with no console or HTTP errors. `npm audit` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 

@@ -1,5 +1,5 @@
 import { Pause, Play, RotateCcw } from 'lucide-react';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState } from 'react';
 import {
   TURN_MS,
   clockLabel,
@@ -15,9 +15,6 @@ import {
 
 const RADIUS = 6;
 const CIRC = 2 * Math.PI * RADIUS;
-
-/** Mouse clicks must not take focus, so Enter still locks the highlighted champion afterwards. */
-const keepFocus = (e: MouseEvent) => e.preventDefault();
 
 /** Broadcast 30-second turn clock. `turn` identifies the draft slot being timed. */
 export function TurnClock({ turn }: { turn: string | null }) {
@@ -51,8 +48,6 @@ export function TurnClock({ turn }: { turn: string | null }) {
         <span className="tc-time">{clockLabel(clock)}</span>
       </span>
       <button
-        data-native-enter
-        onMouseDown={keepFocus}
         onClick={() => setClock(ticking ? pauseClock : startClock)}
         disabled={turn === null}
         title={turn === null ? 'Draft complete: nobody is on the clock' : ticking ? 'Pause the turn clock' : 'Start the turn clock. Each new pick or ban restarts it at 30s'}
@@ -60,7 +55,7 @@ export function TurnClock({ turn }: { turn: string | null }) {
         {ticking ? <Pause size={10} /> : <Play size={10} />}
         {ticking ? 'Pause' : 'Start'}
       </button>
-      <button data-native-enter onMouseDown={keepFocus} onClick={() => setClock(resetClock)} title="Stop and reset to 0:30">
+      <button onClick={() => setClock(resetClock)} title="Stop and reset to 0:30">
         <RotateCcw size={10} />
         Reset
       </button>

@@ -104,7 +104,6 @@ export function ChampionPool(p: Props) {
               title={used ? `${t.c.name} — already used this game (${t.usedAs})` : undefined}
               aria-label={t.lock ? `${t.c.name} — ${t.lock.label}` : undefined}
               aria-describedby={live?.id === t.c.id ? 'tactical-callout' : undefined}
-              onMouseDown={t.lock ? (e) => e.preventDefault() : undefined}
               onMouseEnter={(e) => {
                 if (used) return;
                 if (!disabled) p.setHl(t.c.id);

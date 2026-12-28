@@ -29,12 +29,15 @@ between games.
 - Imports a scouted team's match history from a compact Pro CSV or GRID-style series JSON and turns it into the opponent profile (pools by tier, Phase-1 ban rates by side, first-objective rates). A one-click synthetic sample shows the parse.
 - Hovering any open champion shows a tactical callout: power spikes, synergy with your picks, matchups into drafted enemies, and the Fearless cost for later games.
 - Saves up to four what-if branches per series and switches between them instantly, next to a series attrition matrix (cumulative lockout G1→G5 and the role pool that runs dry first).
+- Compares two branches side by side: draft-edge delta, picks by role, AD / AP / True split, power-spike window shift, and which champions each line burns for later games, flagging role pools that drop under two comfort picks. One click builds a pair to compare from the current draft.
+- Numbers the coach tabs 1 to 3 (read, scout, compare) and ticks them off as the staff works through a game.
+- Stays keyboard-first without traps: `Enter` locks the highlighted champion, unless a button, tab or dropdown has focus.
 - Exports a printable A4 stage sheet and a JSON file for sharing prep across the staff.
 
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 59 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts and series attrition.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `branchDiff.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 68 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts and series attrition.
 - **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file cannot contain an illegal Fearless state.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
 - **Broadcast design.** A matte obsidian desk with Blue/Red side columns, gold for Fearless locks and mint for advantages, set in Barlow Condensed, DM Sans and JetBrains Mono (tabular numbers). It fits a 1280×800 screen without scrolling. Fonts and champion emblems are bundled, so it works offline.

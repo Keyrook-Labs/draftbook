@@ -1,20 +1,22 @@
-# DRAFTBOOK demo script (target 2:45)
+# DRAFTBOOK demo script (target 2:50)
 
 Record at 1280×800 or larger. Start from a fresh browser profile so the app
-opens on the default preset: **C9 Blue vs Apex Legion, Bo5, Game 3 live**.
-For b-roll or a mid-draft cut-in, `?demo=mid` opens the same Game 3 after RP4
-(10 bans, 7 picks, C9 on the clock at BP4) with every chart populated.
+opens on the default preset: **C9 Blue vs Apex Legion, Bo5, Game 3 live**, with
+C9 on the clock at BP1. At 1:30, open **`?demo=mid`** in the same window: the
+same Game 3 after RP4 (10 bans, 7 picks, C9 on the clock at BP4). Demo mode is
+never saved, so every take starts from the same state.
 
 | Time | On screen | Voice-over |
 |---|---|---|
-| 0:00–0:15 | Full desk, no interaction | "Fearless Draft locks every champion picked earlier in a series, for both teams. By Game 3 of a Bo5, twenty champions are gone and spreadsheet trackers can't keep up. This is DRAFTBOOK, a draft desk built for that format." |
-| 0:15–0:35 | Hover the gold `LOCKED G1` / `LOCKED G2` tiles, then the G1/G2 tabs in the series bar | "The series bar shows we're 1–1. Every champion from G1 and G2 carries a gold lock badge and can't be drafted. The timeline shows Phase-1 bans are done and Cloud9 is on the clock at BP1." |
-| 0:35–0:55 | Point at the red column's Fearless pool watch and the gold alert in the workbench | "Each side's pool watch tracks comfort picks per role. Gold pips are locked. The alert says Apex's bot laner is down to two comfort picks, Aphelios and Zeri, so a Phase-2 ban there pushes them onto off-meta." |
-| 0:55–1:25 | Draft Coach tab: hover the top recommendation, read the reasons, click it | "The coach ranks the next slot, and every point has a reason: Tier-1 meta, denies Halberd's signature, safe blind. No black box and no LLM. Click a recommendation and it locks in." |
-| 1:25–1:45 | Press `/`, type `aph`, `Enter`; press `Z` to undo; press `3` to filter mid | "It's keyboard-first. Slash to search, Enter to lock, Z to undo, number keys to filter by role." |
-| 1:45–2:05 | Click **Step** twice, then **Play out G3**; watch the damage bar, spike curve, radar and cohesion fill in; press `Z` a few times; drag a pick onto another role | "Step locks the coach's top pick for the slot, and Play out finishes the game the same way, through the same Fearless rules. The damage split, power-spike curve and objective radar fill in as picks land: grubs, drake stacking, Atakhan siege, and 1-3-1. Z walks it back one slot at a time, and flex picks can be dragged into another role." |
-| 2:05–2:20 | Branches & Plan tab: save "Pinch Bot", undo twice, save "Dive Comp", switch between them | "Save up to four what-if branches for this game and switch between them instantly." |
-| 2:20–2:35 | Scout tab: pools, ban tendencies, macro DNA, pinch-ban list | "The scout dossier shows the opponent's pools, ban tendencies and first-objective habits. Pinch-ban targets re-rank as Fearless narrows their pools." |
-| 2:35–2:45 | Click **Stage sheet**, then **Print**; finally show the JSON modal | "One click produces an A4 stage sheet for the coach to carry on stage, and the whole series exports as JSON for the rest of the staff. Thanks for watching." |
+| 0:00–0:12 | Full desk, no interaction | "Fearless Draft locks every champion picked earlier in a series, for both teams. By Game 3 of a Bo5, twenty champions are gone. DRAFTBOOK is a draft desk built for that format." |
+| 0:12–0:30 | **Lock provenance:** hover the gold `G1` tile for Orianna, then any `G2` tile | "Every lock says where it came from: Game 1, Blue side, Cloud9, picked at BP1 by our mid. Nobody has to dig through a spreadsheet." |
+| 0:30–0:42 | Point at Apex's Fearless pool watch and the gold alert on the coach deck | "Apex's bot laner is down to two comfort picks, Aphelios and Zeri. A Phase-2 ban there pushes them off-meta." |
+| 0:42–1:05 | **30-second turn clock:** click **Start**. On the Draft Coach tab, read the #1 pick's reasons and click it. The clock jumps back to `0:30` and keeps counting for RP1 | "The stage clock restarts on every pick and ban, and turns amber under ten seconds. The coach ranks the slot on the clock, and every point has a reason: Tier-1 meta, denies their support, comfort for ours. No black box and no LLM." |
+| 1:05–1:20 | **Keyboard:** press `/`, type `aph`, `Enter`, `Esc`; press `Z`; press `3`, then `0` | "Slash to search, Enter to lock, Z to undo, number keys to filter by role. When a button or tab has focus, Enter presses that instead." |
+| 1:20–1:30 | Click **Play out G3**, then point at the damage split, spike curve and objective radar | "Play out finishes the game with the coach's own picks, through the same Fearless rules." |
+| 1:30–2:10 | **Branch comparison:** open `?demo=mid`, click **Branches & Plan**, then **Save Current + Compare Alternate**. Point at the edge, the highlighted picks, the damage table and Fearless fallout | "Before locking BP4 and BP5, compare two plans in one click: Gragas and Tristana against Ornn and Jhin. For Blue, the draft edge moves from minus 1.3 to minus 1.8. Plan B trades six points of AP for AD and gives up some early lead. Plan A burns Gragas and Tristana for Games 4 and 5, Plan B burns Ornn and Jhin. Ornn is in their top laner's pool too, so Plan B also costs him a champion. Our top lane has one comfort pick left either way." |
+| 2:10–2:22 | **Discord brief:** click **Copy Discord Brief**, paste into a channel or a text editor | "One click copies the series brief for the staff channel: locks, picks and bans, pinch-ban alerts, damage split and power-spike window." |
+| 2:22–2:38 | **Scout** tab: pools, ban tendencies, macro DNA, pinch-ban list. Then **JSON → Import Match Data → Load sample Pro CSV**, and close the dialog | "The scout dossier shows their pools, ban habits and objective tendencies, and it can be rebuilt from a pasted match log." |
+| 2:38–2:50 | Click **Stage sheet**, then **Print A4 landscape** | "And one page for the coach to carry on stage. Thanks for watching." |
 
 Closing card: "All teams other than Cloud9, plus every player and stat, are synthetic. MIT licensed."

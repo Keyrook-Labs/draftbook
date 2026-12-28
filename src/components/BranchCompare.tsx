@@ -1,0 +1,273 @@
+import { useMemo, type ReactNode } from 'react';
+import { champ } from '../data/champions';
+import { COMFORT_FLOOR, compareBranches, type BranchLine, type Burn, type PoolDiff, type TeamDiff } from '../engine/branchDiff';
+import { sideOfTeam } from '../engine/draft';
+import type { PowerWindow } from '../engine/macro';
+import { ROLES, type Branch, type Series, type TeamKey } from '../engine/types';
+
+interface Props {
+  series: Series;
+  a: Branch;
+  b: Branch;
+  onPick: (slot: 0 | 1, id: string) => void;
+  onLoad: (id: string) => void;
+  /** View switcher shown at the right of the header. */
+  toggle: ReactNode;
+}
+
+const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${Math.abs(v)}` : '0');
+const short = (id: string | null) => (id ? champ(id).short : '—');
+const PHASE = { early: 'Early', mid: 'Mid', late: 'Late' } as const;
+const peakText = (w: PowerWindow | null) => (w ? `${PHASE[w.phase]}${w.lead === null ? ' peak' : ` +${w.lead}`}` : 'none');
+const span = (from: number, to: number) => (from >= to ? `G${from}` : `G${from}–G${to}`);
+const MAX_BURNS = 6;
+const MAX_POOL_ROWS = 5;
+
+/** Side-by-side diff of two saved branches. All numbers come from `compareBranches`. */
+export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
+  const d = useMemo(() => compareBranches(a, b, series.away, series), [a, b, series]);
+  const tag = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
+  const sideCls = (t: TeamKey) => (sideOfTeam({ n: a.game, blueTeam: a.blueTeam, actions: [], roles: a.roles, winner: null }, t) === 'blue' ? 'c-blue' : 'c-red');
+  const g = series.games[series.active];
+  const onBoard = (x: Branch) => x.game === g.n && x.blueTeam === g.blueTeam && x.actions.join() === g.actions.join();
+  const sameSides = d.a.blueTeam === d.b.blueTeam;
+  const forUs = d.perspective === 'home' ? d.edgeDelta : -d.edgeDelta;
+
+  const plate = (slot: 0 | 1, branch: Branch, line: BranchLine) => (
+    <div className={`cmp-line ${slot ? 'b' : 'a'}`}>
+      <span className="cmp-tag">{slot ? 'B' : 'A'}</span>
+      <div className="cmp-id">
+        <select className="cmp-pick" value={branch.id} onChange={(e) => onPick(slot, e.target.value)} aria-label={`Branch ${slot ? 'B' : 'A'}`}>
+          {series.branches.map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.label}
+            </option>
+          ))}
+        </select>
+        <span className="cmp-meta">
+          G{line.game} · {line.step}/20 · {tag('home')} {line.blueTeam === 'home' ? 'blue' : 'red'}
+        </span>
+      </div>
+      <span className="cmp-edge" title={`Draft edge for ${tag(d.perspective)}`}>
+        {signed(line.edge)}
+      </span>
+      <button className="tbtn" onClick={() => onLoad(branch.id)} disabled={onBoard(branch)} title={onBoard(branch) ? 'Already on the board' : `Load ${branch.label} into the G${branch.game} draft`}>
+        Load
+      </button>
+    </div>
+  );
+
+  return (
+    <>
+      <div className="panel-h cmp-head">
+        <span className="t">Compare branches</span>
+        <span className="label">
+          {d.identical ? 'A and B are the same draft' : d.sameStep ? 'Change A or B from the dropdowns' : `Different draft steps: A ${d.a.step}/20, B ${d.b.step}/20`}
+        </span>
+        {toggle}
+      </div>
+
+      <div className="cmp-score">
+        {plate(0, a, d.a)}
+        <div className="cmp-delta" aria-label={`Draft edge ${signed(d.a.edge)} versus ${signed(d.b.edge)}, change ${signed(d.edgeDelta)}`}>
+          <span className="k">
+            {sameSides ? 'Blue' : tag(d.perspective)} {signed(d.a.edge)} vs {signed(d.b.edge)}
+          </span>
+          <b className={forUs > 0 ? 'c-mint' : forUs < 0 ? 'neg' : ''}>→ {signed(d.edgeDelta)}</b>
+        </div>
+        {plate(1, b, d.b)}
+      </div>
+
+      <div className="cmp-grid">
+        <section className="cmp-card" aria-label="Pick differences by role">
+          <table className="cmp-picks">
+            <thead>
+              <tr>
+                <th rowSpan={2}>Picks</th>
+                <th colSpan={2} className={sideCls('home')}>{tag('home')}</th>
+                <th colSpan={2} className={`${sideCls('away')} gap`}>{tag('away')}</th>
+              </tr>
+              <tr>
+                <th>A</th>
+                <th>B</th>
+                <th className="gap">A</th>
+                <th>B</th>
+              </tr>
+            </thead>
+            <tbody>
+              {ROLES.map((role) => (
+                <tr key={role}>
+                  <td className="rl">{role}</td>
+                  {d.picks
+                    .filter((p) => p.role === role)
+                    .map((p) => {
+                      const cls = p.a === p.b ? 'same' : 'diff';
+                      return (
+                        <PickCells key={p.team} a={p.a} b={p.b} cls={cls} gap={p.team === 'away'} />
+                      );
+                    })}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {(d.bans.onlyA.length > 0 || d.bans.onlyB.length > 0) && (
+            <div className="cmp-bans">
+              {([['A', d.bans.onlyA], ['B', d.bans.onlyB]] as const).map(([k, ids]) => (
+                <p key={k} title={ids.map((x) => champ(x).name).join(', ')}>
+                  <b>Bans only {k}</b> {ids.map(short).join(', ') || 'none'}
+                </p>
+              ))}
+            </div>
+          )}
+        </section>
+
+        <section className="cmp-card" aria-label="Damage split and power spike">
+          <DamageDiff team={d.teams[0]} who={tag('home')} />
+          <div className="cmp-sub">Power-spike window · A → B</div>
+          {d.teams.map((t) => (
+            <div className="cmp-kv" key={t.team}>
+              <span className={sideCls(t.team)}>{tag(t.team)}</span>
+              <span>
+                {peakText(t.peak.a)} → {peakText(t.peak.b)}
+              </span>
+            </div>
+          ))}
+          <div className="cmp-sub">{tag('home')} spike curve, B − A</div>
+          <div className="cmp-curve">
+            {(['early', 'mid', 'late'] as const).map((k) => {
+              const v = d.teams[0].spikes.delta?.[k];
+              return (
+                <span key={k}>
+                  <small>{PHASE[k]}</small>
+                  <b className={v && v > 0 ? 'c-mint' : v && v < 0 ? 'neg' : ''}>{v === undefined ? '—' : signed(v)}</b>
+                </span>
+              );
+            })}
+          </div>
+        </section>
+
+        <section className="cmp-card" aria-label="Fearless fallout">
+          <Fallout series={series} a={d.a} b={d.b} onlyA={d.burns.onlyA} onlyB={d.burns.onlyB} shared={d.burns.shared} pools={d.pools} tag={tag} sideCls={sideCls} />
+        </section>
+      </div>
+    </>
+  );
+}
+
+function PickCells({ a, b, cls, gap }: { a: string | null; b: string | null; cls: string; gap: boolean }) {
+  return (
+    <>
+      <td className={`${cls}${gap ? ' gap' : ''}`} title={a ? champ(a).name : undefined}>{short(a)}</td>
+      <td className={cls} title={b ? champ(b).name : undefined}>{short(b)}</td>
+    </>
+  );
+}
+
+function DamageDiff({ team, who }: { team: TeamDiff; who: string }) {
+  const { a, b, delta } = team.damage;
+  return (
+    <table className="cmp-dmg">
+      <thead>
+        <tr>
+          <th>{who} damage</th>
+          <th>AD</th>
+          <th>AP</th>
+          <th>True</th>
+        </tr>
+      </thead>
+      <tbody>
+        {([['A', a], ['B', b]] as const).map(([k, v]) => (
+          <tr key={k}>
+            <td>{k}</td>
+            <td>{v ? v.ad : '—'}</td>
+            <td>{v ? v.ap : '—'}</td>
+            <td>{v ? v.trueDmg : '—'}</td>
+          </tr>
+        ))}
+        <tr className="delta">
+          <td>Δ</td>
+          <td>{delta ? signed(delta.ad) : '—'}</td>
+          <td>{delta ? signed(delta.ap) : '—'}</td>
+          <td>{delta ? signed(delta.trueDmg) : '—'}</td>
+        </tr>
+      </tbody>
+    </table>
+  );
+}
+
+interface FalloutProps {
+  series: Series;
+  a: BranchLine;
+  b: BranchLine;
+  onlyA: Burn[];
+  onlyB: Burn[];
+  shared: number;
+  pools: PoolDiff[];
+  tag: (t: TeamKey) => string;
+  sideCls: (t: TeamKey) => string;
+}
+
+function Fallout({ series, a, b, onlyA, onlyB, shared, pools, tag, sideCls }: FalloutProps) {
+  const title = <span className="t">Fearless fallout</span>;
+  if (a.carriesTo === null && b.carriesTo === null) {
+    return (
+      <>
+        <div className="panel-h">{title}</div>
+        <div className="empty-note">{series.mode === 'standard' ? 'Standard draft: no lockouts to carry.' : 'Final game: these picks lock nothing later.'}</div>
+      </>
+    );
+  }
+  const low = (p: PoolDiff) => Math.min(p.a.after, p.b.after) < COMFORT_FLOOR;
+  const rows = pools
+    .filter((p) => low(p) || p.a.after !== p.b.after)
+    .sort((x, y) => Number(low(y)) - Number(low(x)) || Math.min(x.a.after, x.b.after) - Math.min(y.a.after, y.b.after));
+  const burned = (list: Burn[]) =>
+    `${list.slice(0, MAX_BURNS).map((x) => champ(x.champ).short).join(', ')}${list.length > MAX_BURNS ? ` +${list.length - MAX_BURNS}` : ''}`;
+  const carries = (line: BranchLine) => (line.carriesTo === null ? 'none' : span(line.carriesTo, series.format));
+  const full = (list: Burn[]) => list.map((x) => `${champ(x.champ).name} (${tag(x.by)})`).join(', ');
+  return (
+    <>
+      <div className="panel-h">
+        {title}
+        <span className="label">{a.carriesTo === b.carriesTo ? `Burned for ${carries(a)}` : `Burns carry: A ${carries(a)} · B ${carries(b)}`}</span>
+      </div>
+      {([['a', onlyA], ['b', onlyB]] as const).map(([k, list]) => (
+        <div className={`cmp-burn ${k}`} key={k} title={full(list)}>
+          <span className="cmp-tag">{k.toUpperCase()}</span>
+          <span>{list.length ? <><i>only</i> {burned(list)}</> : <i>no extra burns</i>}</span>
+        </div>
+      ))}
+      <div className="cmp-shared">{shared} burns shared by A and B</div>
+      {rows.length > 0 && <table className="cmp-pools">
+        <thead>
+          <tr>
+            <th>Comfort picks left</th>
+            <th>A</th>
+            <th>B</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.slice(0, MAX_POOL_ROWS).map((p) => (
+            <tr key={`${p.team}-${p.role}`}>
+              <td>
+                <span className={sideCls(p.team)}>{tag(p.team)}</span> {p.role} {p.team === 'away' && <em>{p.player}</em>}
+              </td>
+              {[p.a, p.b].map((n, i) => (
+                <td key={i} className={n.after < COMFORT_FLOOR ? 'low' : ''} title={`${n.before} before this game, ${n.after} after`}>
+                  {n.after}
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>}
+      <div className="cmp-foot">
+        {rows.length === 0
+          ? `Both leave every role pool at ${COMFORT_FLOOR}+ comfort picks`
+          : rows.some(low)
+            ? `Gold: under ${COMFORT_FLOOR} comfort picks left${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more pools differ` : ''}`
+            : `No pool drops under ${COMFORT_FLOOR}${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more differ` : ''}`}
+      </div>
+    </>
+  );
+}

@@ -1,5 +1,5 @@
 import { Braces, Printer, Undo2 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { BriefButton } from './components/BriefButton';
 import { ChampionPool, type TileInfo } from './components/ChampionPool';
 import { SeriesBar } from './components/SeriesBar';
@@ -9,6 +9,7 @@ import { JsonModal } from './components/JsonModal';
 import { Workbench, type BenchTab } from './components/Workbench';
 import { CHAMPIONS, champ } from './data/champions';
 import { PRESETS, SYNTHETIC_NOTICE } from './data/presets';
+import { saveComparisonPair } from './engine/branchDiff';
 import {
   act,
   autoRole,
@@ -37,6 +38,9 @@ import { ROLES, type FearlessMode, type Role, type Side } from './engine/types';
 import { useSeries } from './state';
 
 const GRID_COLS = 15;
+
+/** Controls that keep their own Enter. A draftable champion tile is the exception: Enter locks the highlight. */
+const OWNS_ENTER = 'button:not(.tile.open), a[href], input, select, textarea, summary, [role="button"], [role="tab"]';
 
 function useRoute() {
   const [hash, setHash] = useState(() => window.location.hash);
@@ -151,6 +155,27 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     }
   }, [run, flash]);
 
+  const compareAlternate = useCallback((): [string, string] | null => {
+    let pair: [string, string] | null = null;
+    run((s) => {
+      const r = saveComparisonPair(s);
+      pair = [r.a, r.b];
+      return r.series;
+    }, 'Two plans saved · comparing A vs B');
+    return pair;
+  }, [run]);
+
+  /**
+   * A mouse click must not leave focus on a button, or the next Enter would
+   * re-run it instead of locking the highlight. Keyboard focus is unaffected.
+   */
+  const keepFocusOnClick = useCallback((e: MouseEvent) => {
+    if (!(e.target as Element).closest('button')) return;
+    e.preventDefault();
+    const held = document.activeElement;
+    if (held instanceof HTMLElement && held !== searchRef.current) held.blur();
+  }, []);
+
   const onSwapPick = (side: Side) => (r: Role) => {
     if (!swapSel || swapSel.side !== side) return setSwapSel({ side, role: r });
     if (swapSel.role === r) return setSwapSel(null);
@@ -172,10 +197,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         return;
       }
       if (typing) return;
-      const onLockedTile = t.matches('.tile.locked');
+      const onControl = !inSearch && t.closest(OWNS_ENTER) !== null;
       if (e.key === 'Enter') {
-        // Locked tiles and the clock / brief buttons keep native Enter: it must not lock the highlighted champion.
-        if (onLockedTile || t.hasAttribute('data-native-enter')) return;
+        // A focused control activates natively; a held key never drafts champion after champion.
+        if (onControl || e.repeat) return;
         if (hl) {
           e.preventDefault();
           lock(hl);
@@ -186,13 +211,14 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         setQuery('');
         setSwapSel(null);
         searchRef.current?.blur();
-        if (onLockedTile) t.blur();
+        if (onControl) t.blur();
         return;
       }
       if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         if (!actionable.length) return;
         e.preventDefault();
-        if (onLockedTile) t.blur();
+        // Arrows move the highlight, so hand Enter back to the grid.
+        if (onControl) t.blur();
         if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
           const i = Math.max(0, actionable.indexOf(hl ?? ''));
           const d = e.key === 'ArrowRight' ? 1 : -1;
@@ -229,7 +255,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
 
   return (
-    <div className="desk">
+    <div className="desk" onMouseDown={keepFocusOnClick}>
       <header className="topbar">
         <div className="brand">
           <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
@@ -345,6 +371,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             onSaveBranch={(label) => run((s) => saveBranch(s, label), 'Branch saved')}
             onLoadBranch={(id) => run((s) => loadBranch(s, id), 'Branch loaded')}
             onDeleteBranch={(id) => run((s) => deleteBranch(s, id))}
+            onCompare={compareAlternate}
             onNotes={(notes) => setSeries({ ...series, notes })}
           />
         </section>

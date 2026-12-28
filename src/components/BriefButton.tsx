@@ -24,8 +24,6 @@ export function BriefButton({ series, flash }: { series: Series; flash: (text: s
   return (
     <button
       className={`tbtn brief${copied ? ' copied' : ''}`}
-      data-native-enter
-      onMouseDown={(e) => e.preventDefault()}
       onClick={copy}
       title="Copy a Discord Markdown brief: fearless mode, picks and bans, pinch-ban alerts, damage split and power-spike window"
     >

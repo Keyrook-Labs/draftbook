@@ -9,6 +9,7 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
   - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks and lock provenance, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules).
   - `macro.ts`: damage split, spikes, objective radar, cohesion, pool status, pinch bans, recommendations, Step/Play out, `tacticalCallout` (pool hover card) and `seriesAttrition` (Bo5 lockout matrix).
   - `importer.ts`: Pro CSV and GRID-style JSON → opponent `TeamProfile`.
+  - `branchDiff.ts`: side-by-side branch comparator (`compareBranches`) and the one-click comparison pair.
   - `brief.ts`: Discord Markdown series brief. Keep it under 2,000 characters and pass imported text through `discordSafe`.
   - `turnClock.ts`: 30-second turn clock. No timers or `Date.now` here; the UI passes elapsed time to `tickClock`.
 - `src/data/`: 71 hand-authored champions and synthetic presets. Never present synthetic data as GRID or official match data.
@@ -21,6 +22,7 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 - CSS hygiene is enforced by a test: shadows only `rgba(0, 0, 0, x)` or white ≤ 0.16 (or `--spec`/`--lift` vars), no `text-shadow`/`drop-shadow`, no purple, no pill radii, `border-left` only as a 1px `--hair` divider.
 - Hover cards and modals use `position: fixed` and must not shift layout or leave the viewport.
 - Do not add runtime dependencies without a strong reason.
+- `Enter` locks the highlighted champion only when no control has focus (the search box and draftable tiles excepted). The desk stops mouse clicks from focusing buttons, so new buttons need no per-button handling.
 
 ## Testing
 

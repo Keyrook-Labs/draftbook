@@ -147,7 +147,7 @@ export interface LockInfo {
  *  - soft: only champions `team` itself picked in an earlier game
  *  - standard: nothing is locked
  */
-export function fearlessLocks(series: Series, gi: number, team: TeamKey): Map<string, LockInfo> {
+export function fearlessLocks(series: Pick<Series, 'mode' | 'games'>, gi: number, team: TeamKey): Map<string, LockInfo> {
   const out = new Map<string, LockInfo>();
   if (series.mode === 'standard') return out;
   for (let k = 0; k < gi && k < series.games.length; k++) {
@@ -508,7 +508,9 @@ export function fromJSON(text: string): Series {
   });
   s.branches.forEach((b) => {
     assert(typeof b.id === 'string' && typeof b.label === 'string', 'branch id/label');
-    assert(b.actions.every((a) => CHAMPION_MAP.has(a)), 'branch champion');
+    assert(Number.isInteger(b.game) && b.game >= 1 && b.game <= 5 && (b.blueTeam === 'home' || b.blueTeam === 'away'), 'branch game');
+    assert(Array.isArray(b.actions) && b.actions.length <= DRAFT_LENGTH && b.actions.every((a) => CHAMPION_MAP.has(a)), 'branch champion');
+    assert(validRoleMap(b.roles?.blue) && validRoleMap(b.roles?.red), 'branch roles');
   });
   return { ...rebuilt, active: s.active };
 }

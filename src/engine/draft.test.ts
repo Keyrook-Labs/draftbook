@@ -61,6 +61,7 @@ import {
   resolveChampion,
 } from './importer';
 import { DISCORD_LIMIT, discordSafe, formatDiscordBrief } from './brief';
+import { COMFORT_FLOOR, compareBranches, saveComparisonPair } from './branchDiff';
 import {
   TURN_MS,
   clockLabel,
@@ -859,13 +860,175 @@ describe('fearless lock provenance', () => {
   });
 });
 
+// ── 13. What-if branch comparator ──────────────────────────────────────────
+
+describe('what-if branch comparator', () => {
+  const demo = demoMidSeries(); // Apex G3, C9 on the clock at BP4
+  const pairOf = (s: Series) => {
+    const r = saveComparisonPair(s);
+    const find = (id: string) => r.series.branches.find((b) => b.id === id)!;
+    return { ...r, A: find(r.a), B: find(r.b) };
+  };
+
+  it('reports a zero delta everywhere for identical branches', () => {
+    const s = saveBranch(saveBranch(autoFill(demo), 'A'), 'A copy');
+    const d = compareBranches(s.branches[0], s.branches[1], s.away, s);
+    expect([d.identical, d.sameStep, d.edgeDelta]).toEqual([true, true, 0]);
+    expect([d.a.edge, d.b.edge]).toEqual([evaluate(s).edge, evaluate(s).edge]);
+    expect(d.picks).toHaveLength(10);
+    expect(d.picks.every((p) => p.a === p.b)).toBe(true);
+    expect(d.bans).toEqual({ onlyA: [], onlyB: [] });
+    expect(d.burns).toEqual({ onlyA: [], onlyB: [], shared: 10 });
+    for (const t of d.teams) {
+      expect(t.damage.delta).toEqual({ ad: 0, ap: 0, trueDmg: 0 });
+      expect(t.spikes.delta).toEqual({ early: 0, mid: 0, late: 0 });
+      expect(t.peak.a).toEqual(t.peak.b);
+    }
+    for (const p of d.pools) expect(p.a).toEqual(p.b);
+  });
+
+  it('diffs diverging picks by role, with the exact edge, damage and spike-peak shift', () => {
+    const { A, B, series } = pairOf(demo);
+    expect([A.label, B.label]).toEqual(['Gragas + Tristana', 'Ornn + Jhin']);
+    const before = toJSON(series);
+    const d = compareBranches(A, B, series.away, series);
+    expect(d.perspective).toBe('home');
+    expect(d.picks.filter((p) => p.a !== p.b)).toEqual([
+      { team: 'home', role: 'TOP', a: 'gragas', b: 'ornn' },
+      { team: 'home', role: 'BOT', a: 'tristana', b: 'jhin' },
+    ]);
+    expect([d.a.edge, d.b.edge, d.edgeDelta]).toEqual([-1.3, -1.8, -0.5]);
+    // each edge is exactly what the desk shows once that branch is loaded
+    expect(d.a.edge).toBe(evaluate(loadBranch(series, A.id)).edge);
+    expect(d.b.edge).toBe(evaluate(loadBranch(series, B.id)).edge);
+    const [c9, apx] = d.teams;
+    expect(c9.damage.delta).toEqual({ ad: 6, ap: -6, trueDmg: 0 });
+    expect([c9.peak.a, c9.peak.b]).toEqual([{ phase: 'early', lead: 7 }, { phase: 'early', lead: 4 }]);
+    expect(apx.damage.delta).toEqual({ ad: 0, ap: 0, trueDmg: 0 });
+    expect(compareBranches(B, A, series.away, series).edgeDelta).toBe(0.5);
+    expect(toJSON(series)).toBe(before);
+  });
+
+  it('diffs the Game 4 Fearless fallout and flags pools drained below two comfort picks', () => {
+    const { A, B, series } = pairOf(demo);
+    const d = compareBranches(A, B, series.away, series);
+    expect([d.a.carriesTo, d.b.carriesTo]).toEqual([4, 4]);
+    expect(d.burns.onlyA).toEqual([{ champ: 'gragas', by: 'home' }, { champ: 'tristana', by: 'home' }]);
+    expect(d.burns.onlyB).toEqual([{ champ: 'ornn', by: 'home' }, { champ: 'jhin', by: 'home' }]);
+    expect(d.burns.shared).toBe(8);
+    const pool = (diff: typeof d, team: 'home' | 'away', role: string) => diff.pools.find((p) => p.team === team && p.role === role)!;
+    // Ornn is also in Bastion's pool, so under Hard Fearless branch B burns it for APX too
+    expect([pool(d, 'away', 'TOP').a, pool(d, 'away', 'TOP').b]).toEqual([{ before: 4, after: 3 }, { before: 4, after: 2 }]);
+    expect([pool(d, 'home', 'TOP').a, pool(d, 'home', 'TOP').b]).toEqual([{ before: 3, after: 1 }, { before: 3, after: 1 }]);
+    expect(pool(d, 'home', 'TOP').a.after).toBeLessThan(COMFORT_FLOOR);
+    // agrees with the locks Game 4 really gets from branch B
+    const g4 = fearlessLocks(loadBranch(series, B.id), 3, 'away');
+    expect(series.away.roster[0].pool.filter((e) => !g4.has(e.champ))).toHaveLength(2);
+
+    // Soft: our picks cannot drain their pool. Standard and the final game carry nothing.
+    const soft = compareBranches(A, B, series.away, setMode(series, 'soft'));
+    expect([pool(soft, 'away', 'TOP').a.after, pool(soft, 'away', 'TOP').b.after]).toEqual([3, 3]);
+    for (const ctx of [setMode(series, 'standard'), { ...series, format: 3 as const }]) {
+      const none = compareBranches(A, B, series.away, ctx);
+      expect([none.a.carriesTo, none.burns]).toEqual([null, { onlyA: [], onlyB: [], shared: 0 }]);
+    }
+  });
+
+  it('is safe when branches sit at different draft steps', () => {
+    let s = saveBranch(demo, 'Now');
+    s = { ...saveBranch(autoFill(s), 'Done'), games: demo.games };
+    s = saveBranch(playGame(s, 2, []), 'Empty');
+    const [now, done, empty] = s.branches;
+    const d = compareBranches(now, done, s.away, s);
+    expect([d.identical, d.sameStep, d.a.step, d.b.step]).toEqual([false, false, 17, 20]);
+    expect(d.picks.filter((p) => p.a !== p.b)).toEqual([
+      { team: 'home', role: 'TOP', a: null, b: 'gragas' },
+      { team: 'home', role: 'BOT', a: null, b: 'tristana' },
+      { team: 'away', role: 'SUP', a: null, b: 'maokai' },
+    ]);
+    expect(d.burns.onlyA).toEqual([]);
+    expect(d.burns.onlyB.map((x) => x.champ)).toEqual(['gragas', 'tristana', 'maokai']);
+    const blank = compareBranches(empty, done, s.away, s);
+    expect([blank.a.step, blank.a.edge, blank.burns.shared]).toEqual([0, 0, 0]);
+    expect([blank.teams[0].damage.a, blank.teams[0].damage.delta, blank.teams[0].spikes.delta, blank.teams[0].peak.a]).toEqual([null, null, null, null]);
+    // ban-phase branches differ only in bans, and are not called identical
+    const bans = saveBranch({ ...saveBranch(act(fresh(), 'kalista'), 'K'), games: act(fresh(), 'azir').games }, 'A');
+    const banDiff = compareBranches(bans.branches[0], bans.branches[1], bans.away, bans);
+    expect([banDiff.identical, banDiff.bans]).toEqual([false, { onlyA: ['kalista'], onlyB: ['azir'] }]);
+  });
+
+  it('quotes both edges for the same team when the branches are on opposite sides', () => {
+    let s = saveBranch(playGame(fresh(), 0, G1), 'C9 blue');
+    s = saveBranch(playGame(swapSides(playGame(s, 0, [])), 0, G1), 'C9 red');
+    const d = compareBranches(s.branches[0], s.branches[1], s.away, s);
+    expect(d.a.edge).not.toBe(0);
+    expect(d.b.edge).toBe(-d.a.edge);
+    expect(d.picks.find((p) => p.team === 'home' && p.role === 'MID')).toMatchObject({ a: 'orianna', b: 'taliyah' });
+  });
+
+  it('one click saves two legal, complete lines and leaves the board alone', () => {
+    const r = pairOf(demo);
+    expect([r.a, r.b]).toEqual(['br-1', 'br-2']);
+    expect(r.series.games).toEqual(demo.games);
+    expect(r.A.actions).toEqual(activeGame(autoFill(demo)).actions);
+    for (const b of [r.A, r.B]) {
+      const loaded = loadBranch(r.series, b.id);
+      expect(isComplete(activeGame(loaded))).toBe(true);
+      expect(() => fromJSON(toJSON(loaded))).not.toThrow();
+    }
+    expect(saveComparisonPair(demo).series).toEqual(r.series); // deterministic
+    expect(saveComparisonPair(r.series).series.branches).toHaveLength(2); // no duplicates
+  });
+
+  it('pairs the current line with a saved plan that diverges, else with a generated alternate', () => {
+    const planned = { ...saveBranch(autoFill(act(demo, 'ornn')), 'My plan'), games: demo.games };
+    const own = saveComparisonPair(planned);
+    expect([own.a, own.b, own.series.branches.length]).toEqual(['br-2', 'br-1', 2]);
+    // a snapshot of the board itself is not an alternative
+    const snap = saveComparisonPair(saveBranch(demo, 'Snapshot'));
+    expect([snap.a, snap.b, snap.series.branches.length]).toEqual(['br-2', 'br-3', 3]);
+    // on a finished draft the alternate reopens our last pick only
+    const done = pairOf(saveBranch(autoFill(demo), 'Done'));
+    expect([done.a, done.b]).toEqual(['br-1', 'br-2']);
+    const diff = compareBranches(done.A, done.B, done.series.away, done.series);
+    expect(diff.picks.filter((p) => p.a !== p.b).map((p) => [p.team, p.role])).toEqual([['home', 'BOT']]);
+  });
+
+  it('one click works from every draft step of every preset, on either side', () => {
+    for (const p of PRESETS) {
+      let s = p.build();
+      for (;;) {
+        const { A, B, series } = pairOf(s);
+        expect(A.actions).not.toEqual(B.actions);
+        for (const b of [A, B]) expect(() => playGame(s, s.active, b.actions)).not.toThrow();
+        expect(compareBranches(A, B, series.away, series).identical).toBe(false);
+        if (!currentStep(activeGame(s))) break;
+        s = autoStep(s);
+      }
+    }
+  });
+
+  it('rejects imported JSON with a tampered branch', () => {
+    const s = saveBranch(demo, 'A');
+    const load = (tamper: (b: Record<string, unknown> & { actions: string[] }) => void) => () => {
+      const raw = JSON.parse(toJSON(s));
+      tamper(raw.branches[0]);
+      return fromJSON(JSON.stringify(raw));
+    };
+    expect(load((b) => b.actions.push(...b.actions))).toThrow(/branch champion/);
+    expect(load((b) => delete b.roles)).toThrow(/branch roles/);
+    expect(load((b) => (b.blueTeam = 'nobody'))).toThrow(/branch game/);
+    expect(load(() => {})).not.toThrow();
+  });
+});
+
 // ── 12. Data, engine purity & CSS hygiene ───────────────────────────────────
 
 describe('dataset and anti-AI-slop CSS hygiene', () => {
   it('keeps the engine free of React and browser globals', () => {
     const dir = fileURLToPath(new URL('.', import.meta.url));
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-    expect(files).toEqual(expect.arrayContaining(['brief.ts', 'draft.ts', 'macro.ts', 'turnClock.ts']));
+    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'macro.ts', 'turnClock.ts']));
     for (const f of files) {
       const src = readFileSync(`${dir}${f}`, 'utf8');
       expect(src).not.toMatch(/from ['"]react|\b(window|document|navigator|localStorage|performance)\.|\bsetInterval\b|Date\.now|Math\.random/);

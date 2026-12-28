@@ -272,3 +272,37 @@ clock keeps running and a paused one stays paused. A completed draft stops it.
 - Imported names are flattened to one line, length-capped, Markdown-escaped and
   stripped of live `@` mentions.
 
+## 10. Branch comparison (v2.3)
+
+`compareBranches(a, b, scoutProfile, ctx)` in `src/engine/branchDiff.ts` diffs
+branch B against branch A. `ctx` is our team profile, the Fearless mode, the
+format and the games already played.
+
+- **Edge**: each branch's §5 draft edge, quoted for the team that is Blue in A
+  (so a side swap between branches cannot flip the meaning). Delta = B − A.
+- **Picks**: champion per role for both teams. Branches that differ only in
+  bans are reported as such.
+- **Damage split** and **power-spike window**: as in §9, per team, plus the
+  change in mean Early / Mid / Late spike.
+- **Burns**: a branch's picks carry into later games unless it is the final game
+  or Standard draft. Under Hard Fearless a champion counts as a difference only
+  if one branch picks it and the other does not; under Soft Fearless the picking
+  team has to differ too.
+- **Comfort picks left**: for each role pool, `before` = scouted champions not
+  locked by earlier games, `after` = those still unlocked once the branch's
+  picks lock. A pool is flagged when `after < 2`.
+- **Different draft steps** are allowed: unfilled slots show as empty, and the
+  comparison says which step each branch is at.
+
+**Save Current + Compare Alternate** (`saveComparisonPair`):
+
+1. Line A is the current draft, played out with Step (§4) if unfinished.
+2. Line B is the single saved branch, if it is for this game and side and
+   departs from line A.
+3. Otherwise line B repeats line A up to our first pick slot still open on the
+   board (on a finished draft, our last pick). From there our side takes its
+   highest-ranked pick that line A does not use. Every other slot repeats line A
+   when that is still legal.
+
+Identical branches are not saved twice, and the draft on the board is unchanged.
+
