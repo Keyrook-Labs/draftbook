@@ -6,7 +6,7 @@ import { ConflictNotice } from './components/ConflictNotice';
 import { SeriesBar } from './components/SeriesBar';
 import { SideColumn } from './components/SideColumn';
 import { Sheet } from './components/Sheet';
-import { JsonModal } from './components/JsonModal';
+import { JsonModal, type ModalTab } from './components/JsonModal';
 import { LinkNotice } from './components/LinkNotice';
 import { ShareButton } from './components/ShareButton';
 import { SharedBadge } from './components/SharedBadge';
@@ -40,13 +40,16 @@ import {
 import { boardKey, resolveHighlight, type HighlightChoice } from './engine/highlight';
 import { stageHotkey } from './engine/hotkeys';
 import { autoFill, depletionAlerts, evaluate, opponentFlexAlert, pinchBanTargets, poolStatus, recommend, recommendNextSlot, seriesAttrition, tacticalCallout } from './engine/macro';
-import { applyScoutProfile } from './engine/importer';
+import { applyScoutProfile, isSyntheticSource } from './engine/importer';
 import { analyzePoolSurvival } from './engine/poolSurvival';
 import { simRange } from './engine/seriesSim';
 import type { FearlessMode, Role, Side } from './engine/types';
 import { useSeries } from './state';
 
 const GRID_COLS = 15;
+
+/** Preset selector value while an imported log has replaced the preset's opponent. */
+const IMPORTED = 'imported';
 
 /** Controls that keep their own Enter. A draftable champion tile is the exception: Enter locks the highlight. */
 const OWNS_ENTER = 'button:not(.tile.open), a[href], input, select, textarea, summary, [role="button"], [role="tab"]';
@@ -89,7 +92,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const [choice, setChoice] = useState<HighlightChoice | null>(null);
   const [tab, setTab] = useState<BenchTab>('coach');
   const [swapSel, setSwapSel] = useState<{ side: Side; role: Role } | null>(null);
-  const [jsonOpen, setJsonOpen] = useState(false);
+  /** The Import / Export tab that is open, if any. */
+  const [modal, setModal] = useState<ModalTab | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
 
   const g = series.games[series.active];
@@ -243,7 +247,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
       const t = e.target as HTMLElement;
       const inSearch = t === searchRef.current;
       const typing = !inSearch && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
-      if (jsonOpen) return;
+      if (modal) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchRef.current?.focus();
@@ -291,7 +295,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         return;
       }
       // 1–5, / and the role filter. The helper leaves typing (the search box included) and modifiers alone.
-      const hot = stageHotkey(e, { tag: t.tagName, editable: t.isContentEditable, modal: jsonOpen });
+      const hot = stageHotkey(e, { tag: t.tagName, editable: t.isContentEditable, modal: modal !== null });
       if (hot) {
         e.preventDefault();
         if (hot.action === 'lock') lockCall(hot.slot);
@@ -308,9 +312,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, jsonOpen, stepNext, dismissConflict]);
+  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, modal, stepNext, dismissConflict]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
+  const imported = series.away.source;
 
   return (
     <div className="desk" onMouseDown={keepFocusOnClick}>
@@ -326,7 +331,13 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           </div>
         </div>
         <span className="vsep" />
-        <select className="preset" value={preset} onChange={(e) => loadPreset(e.target.value)} aria-label="Series preset" title={series.subtitle}>
+        <select className="preset" value={imported ? IMPORTED : preset} onChange={(e) => loadPreset(e.target.value)} aria-label="Series preset" title={series.subtitle}>
+          {/* Names the opponent on the board; choosing any preset restores that preset. */}
+          {imported && (
+            <option value={IMPORTED} hidden>
+              {series.home.tag} vs {series.away.name} · imported
+            </option>
+          )}
           {PRESETS.map((p) => (
             <option key={p.id} value={p.id}>
               {p.label}
@@ -350,9 +361,12 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             hasSaved={hasSaved}
             onKeep={keepShared}
           />
-        ) : series.away.source ? (
-          <span className="synthetic" title={`${series.away.name} scouting profile built from imported match data (${series.away.source.label}). Cloud9 and draft state are unchanged.`}>
-            Imported · {series.away.source.label}
+        ) : imported ? (
+          <span
+            className="synthetic"
+            title={`${series.away.name} scouting profile parsed from a match log (${imported.label}). Cloud9 and draft state are unchanged.${isSyntheticSource(imported) ? ' All data is synthetic, not GRID or official match data.' : ''}`}
+          >
+            {isSyntheticSource(imported) ? 'Synthetic sample' : 'Imported'} · {imported.games} game{imported.games === 1 ? '' : 's'}
           </span>
         ) : (
           <span className="synthetic" title={demo ? `${SYNTHETIC_NOTICE} Opened with ?demo=mid: Game 3 auto-played through RP4; edits are not saved.` : SYNTHETIC_NOTICE}>
@@ -386,7 +400,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           <button className="tbtn" onClick={undoLast} disabled={!sim && g.actions.length === 0} title={sim ? 'Undo the simulation (Z)' : 'Undo last draft step (Z)'}>
             <Undo2 size={13} /> Undo <span className="kbd">Z</span>
           </button>
-          <button className="tbtn" onClick={() => setJsonOpen(true)} title="Series JSON export/import, and match-data import (GRID JSON / Pro CSV)">
+          <button className="tbtn" onClick={() => setModal('json')} title="Series JSON export/import, and match-log import (GRID JSON / Pro CSV)">
             <Braces size={13} /> JSON
           </button>
           <ShareButton series={draft} preset={preset} flash={flash} />
@@ -456,6 +470,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             onLoadBranch={(id) => run((s) => loadBranch(s, id), 'Branch loaded')}
             onDeleteBranch={(id) => run((s) => deleteBranch(s, id))}
             onCompare={compareAlternate}
+            onImportLog={() => setModal('match')}
             onNotes={(notes) => setSeries({ ...series, notes })}
           />
         </section>
@@ -471,19 +486,21 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         />
       </main>
 
-      {jsonOpen && (
+      {modal && (
         <JsonModal
           series={draft}
-          onClose={() => setJsonOpen(false)}
+          initialTab={modal}
+          onClose={() => setModal(null)}
           onImport={(s) => {
             replaceSeries(s);
-            setJsonOpen(false);
+            setModal(null);
             flash('Series imported');
           }}
           onScout={(profile) => {
-            const ok = run((s) => applyScoutProfile(s, profile), `Scouting profile loaded: ${profile.tag} · ${profile.source?.label ?? 'imported'}`);
+            const n = profile.source?.games ?? 0;
+            const ok = run((s) => applyScoutProfile(s, profile), `${profile.tag}: ${n} game${n === 1 ? '' : 's'} parsed · pools, pinch bans and coach recomputed`);
             if (ok) {
-              setJsonOpen(false);
+              setModal(null);
               setTab('scout');
             }
           }}

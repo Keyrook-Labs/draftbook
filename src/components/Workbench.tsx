@@ -1,4 +1,4 @@
-import { AlertTriangle, Check, CircleDashed, Shuffle } from 'lucide-react';
+import { AlertTriangle, Check, CircleDashed, Shuffle, Upload } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
@@ -9,6 +9,7 @@ import type { SeriesSim } from '../engine/seriesSim';
 import type { Series, TeamKey } from '../engine/types';
 import { BranchesTab, type PlanView } from './BranchesTab';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
+import { DataBadge } from './DataBadge';
 import { Emblem, RoleCrest } from './Glyphs';
 import { SurvivalStrip } from './SurvivalStrip';
 
@@ -37,6 +38,8 @@ interface Props {
   onDeleteBranch: (id: string) => void;
   onNotes: (text: string) => void;
   onCompare: () => [string, string] | null;
+  /** Open the match-log importer. */
+  onImportLog: () => void;
 }
 
 const fmt = (v: number) => (v > 0 ? `+${v}` : `${v}`);
@@ -215,8 +218,8 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
       </div>
 
       <div className="col charts">
-        <div className="panel-h">
-          <span className="t">Power spike curve</span>
+        <div className="panel-h" title="Comp strength by game state: Early ≈0–14, Mid ≈14–26, Late ≈26+ minutes. Not turret-plate timers; plates are permanent since Patch 26.1.">
+          <span className="t">Game-state spikes</span>
           <span className="label">
             <span className="c-blue">■</span> {tagOf(ev.blue.team)} <span className="c-red">■</span> {tagOf(ev.red.team)}
           </span>
@@ -265,7 +268,7 @@ function CohList({ title, cls, items }: { title: string; cls: string; items: Coh
   );
 }
 
-function Scout({ series, oppPools, pinch, survival, canBanNow, onLock }: Props) {
+function Scout({ series, oppPools, pinch, survival, canBanNow, onLock, onImportLog }: Props) {
   const opp = series.away;
   const g = series.games[series.active];
   const oppSide = sideOfTeam(g, 'away');
@@ -273,17 +276,28 @@ function Scout({ series, oppPools, pinch, survival, canBanNow, onLock }: Props) 
   const dna: [string, number][] = [
     ['First Voidgrubs priority', m.grubsPrio],
     ['First Drake priority', m.firstDrakePrio],
-    ['Jungle path start top-side', m.jgPathTop],
+    // Match logs carry no jungle start, so an imported profile shows the Voidgrubs proxy and says so.
+    [opp.source ? 'Top-side path (grubs proxy)' : 'Jungle path start top-side', m.jgPathTop],
     ['Herald → first tower ≤ 90s', m.heraldToTower],
     ['Lane-swap tendency', m.laneSwap],
   ];
   return (
     <div className="scout">
-      <SurvivalStrip series={series} survival={survival} />
+      <SurvivalStrip
+        series={series}
+        survival={survival}
+        action={
+          <button className="import-log" onClick={onImportLog} title="Parse a Pro CSV or GRID-style JSON match log into the opponent profile">
+            <Upload size={10} /> Import Match Log
+          </button>
+        }
+      />
       <div className="col">
-        <div className="panel-h">
-          <span className="t">{opp.name} comfort pools</span>
-          <span className="label">S sig · C comfort · P pocket</span>
+        <div className="panel-h scout-pools" title="S signature · C comfort · P pocket">
+          <span className="t">
+            {opp.name} {opp.source ? 'pools' : 'comfort pools'}
+          </span>
+          {opp.source ? <DataBadge source={opp.source} /> : <span className="label">S sig · C comfort · P pocket</span>}
         </div>
         <table className="roster">
           <tbody>

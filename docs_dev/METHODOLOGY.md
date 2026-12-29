@@ -2,10 +2,13 @@
 
 Every number on the desk comes from the formulas below. They are implemented in
 `src/engine/`, are fully deterministic (same input, same output), and are covered
-by the Vitest suite (186 tests as of v2.9: 175 in `src/engine/draft.test.ts`,
+by the Vitest suite (199 tests as of v3.0: 182 in `src/engine/draft.test.ts`,
 two server renders of the stage sheet in `src/components/sheet.test.ts`, six of
-the Draft Coach cards in `src/components/coach.test.ts`, and three for the report
-download and its two buttons in `src/components/export.test.ts`).
+the Draft Coach cards in `src/components/coach.test.ts`, three for the report
+download and its two buttons in `src/components/export.test.ts`, three of the
+Scout tab and stage sheet around a match-log import in
+`src/components/scout.test.ts`, and three for the shipped license bundle in
+`src/licenses.test.ts`).
 There is no LLM, no randomness and no network call.
 
 All champion metadata (`src/data/champions.ts`) and all team/player data
@@ -165,8 +168,11 @@ With 3+ picks, `physical ≥ 75%` flags **full AD** and `≤ 25%` flags **full A
 
 ### Power spike curve
 
-Mean of the picks' Early (0–14 min), Mid (14–26 min) and Late (26+ min) spike
-scores, each on a 0–100 scale.
+Mean of the picks' Early, Mid and Late spike scores, each on a 0–100 scale.
+The three are game-state windows, about 0–14, 14–26 and 26+ minutes. They are
+approximations of how a game develops, not turret-plate timers: since
+[Patch 26.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-26-1-notes/)
+plates are permanent and no longer fall off at a set time.
 
 ### Objective win-condition radar
 
@@ -212,7 +218,7 @@ cohesion% = 100 × strengths / (strengths + needs)
 edge      = composite(Blue) − composite(Red)
 ```
 
-## 6. Match-data importer (v2.1)
+## 6. Match-log importer (v2.1, extended in v3.0)
 
 `src/engine/importer.ts` builds the scouted opponent's `TeamProfile` from one
 of two inputs. Both are normalised into one record per game of the scouted team.
@@ -229,6 +235,19 @@ of two inputs. Both are normalised into one record per game of the scouted team.
   team is scouted. Missing roles are filled from champion primary/flex roles.
   This shape has not been tested against a live GRID feed.
 
+**Synthetic logs.** A CSV comment starting `# Synthetic`, or `synthetic: true`
+on the JSON series, is carried in the profile's source label (`synthetic Pro CSV
+· 12 games`). The stage sheet, report, Discord brief and share links keep it.
+Both one-click samples declare it.
+
+**One Fearless series.** A champion appears once per Fearless series, so games
+played cannot separate a player's picks. When a GRID-style series is marked
+`fearless: true`, has two to five games and the scouted team repeats no
+champion, tiers follow pick order (games sorted by `sequenceNumber`): Games 1–2
+**Signature**, Games 3–4 **Comfort**, Game 5 **Pocket**. It is a priority
+heuristic: it assumes a team takes what it values most first. Otherwise the
+count rule below applies.
+
 Derived values:
 
 ```
@@ -239,7 +258,8 @@ pool per role: rank champions by games, then wins, then name; keep 7
 winRate      = round(100 × wins / games)
 P1 ban rate  = round(100 × games on side S with the champion in bans[0..2] / games on side S)
 grubsPrio, firstDrakePrio, heraldToTower, laneSwap = % of known flags that are true
-jgPathTop    = grubsPrio (neither input carries the jungle start, so Voidgrubs priority is the proxy)
+jgPathTop    = grubsPrio (neither input carries the jungle start, so Voidgrubs priority is the proxy;
+               the Scout tab and stage sheet label it as one)
 handle       = most frequent player name in that role, else "<TAG> <Role>"
 ```
 
@@ -247,7 +267,12 @@ Malformed structure (missing columns, wrong field count, bad side or flag,
 fewer than five picks, unparseable JSON) raises an `ImportError` with the line
 or game number. Unknown champion names are skipped with a warning. Loading the
 profile replaces only `series.away`; draft actions and Fearless locks are
-unchanged.
+unchanged. Every view reads the series, so pool status, depletion alerts, pool
+survival, pinch values (§3), coach scores (§4), the flex alert and the stage
+sheet recompute from the imported profile at once.
+
+The two one-click samples are synthetic: a 12-game split scrim CSV (Ironvale
+Esports) and a Hard Fearless Bo5 in GRID-style JSON (Tidewater Esports).
 
 ## 7. Tactical callout (v2.1)
 

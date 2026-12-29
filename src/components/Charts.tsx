@@ -29,7 +29,7 @@ export function SpikeChart({ blue, red, width = 236, height = 108, fluid = false
   const y = (v: number) => pad.t + h - ((Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo)) * h;
   const line = (c: SpikeCurve) => [c.early, c.mid, c.late].map((v, i) => `${xs[i]},${y(v)}`).join(' ');
   return (
-    <svg width={fluid ? '100%' : width} height={fluid ? undefined : height} viewBox={`0 0 ${width} ${height}`} style={fluid ? { maxWidth: width, display: 'block' } : undefined} role="img" aria-label="Power spike curve">
+    <svg width={fluid ? '100%' : width} height={fluid ? undefined : height} viewBox={`0 0 ${width} ${height}`} style={fluid ? { maxWidth: width, display: 'block' } : undefined} role="img" aria-label="Power spike curve by game-state window">
       {[40, 60, 80, 100].map((v) => (
         <g key={v}>
           <line x1={pad.l} x2={width - pad.r} y1={y(v)} y2={y(v)} stroke={HAIR} />
@@ -38,7 +38,7 @@ export function SpikeChart({ blue, red, width = 236, height = 108, fluid = false
           </text>
         </g>
       ))}
-      {['EARLY 0-14', 'MID 14-26', 'LATE 26+'].map((t, i) => (
+      {['EARLY ≈0-14', 'MID ≈14-26', 'LATE ≈26+'].map((t, i) => (
         <text key={t} x={xs[i]} y={height - 6} fontSize="8" fill={DIM} textAnchor={i === 0 ? 'start' : i === 2 ? 'end' : 'middle'}>
           {t}
         </text>

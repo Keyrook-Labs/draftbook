@@ -116,7 +116,7 @@ const IRONCLAD: TeamProfile = {
   },
   macro: dna(
     { grubsPrio: 57, firstDrakePrio: 63, laneSwap: 14, jgPathTop: 41, heraldToTower: 66 },
-    ['Cinder roams bot off the first reset when Galio is up', 'Stacks drakes and fights late: weakest before 14:00'],
+    ['Cinder roams bot off the first reset when Galio is up', 'Stacks drakes and fights late: weakest in the early game'],
   ),
 };
 
@@ -224,7 +224,7 @@ function silverScrapesSeries(): Series {
     away: IRONCLAD,
     firstBlue: 'home',
     notes:
-      'Silver Scrapes, 2–2: open on Galio, the last Tier-1 and Cinder’s last Comfort mid. Take whichever of Renekton or Viego survives their double pick, hold BB4 for Bard, and fight before 14:00.',
+      'Silver Scrapes, 2–2: open on Galio, the last Tier-1 and Cinder’s last Comfort mid. Take whichever of Renekton or Viego survives their double pick, hold BB4 for Bard, and force early-game fights before they scale.',
   });
   // Game 1 — C9 Blue. C9 win.
   s = playGame(s, 0, [

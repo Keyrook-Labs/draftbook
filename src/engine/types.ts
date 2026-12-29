@@ -27,12 +27,16 @@ export type CompTag =
   | 'Splitpush'
   | 'Peel';
 
+/**
+ * Comp strength by game state. The minute marks are approximate windows for the
+ * spike model, not turret-plate timers: plates are permanent since Patch 26.1.
+ */
 export interface Spikes {
-  /** 0-14 min */
+  /** Early game, about 0-14 min. */
   early: number;
-  /** 14-26 min */
+  /** Mid game, about 14-26 min. */
   mid: number;
-  /** 26 min + */
+  /** Late game, about 26 min on. */
   late: number;
 }
 

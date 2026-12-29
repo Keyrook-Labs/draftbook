@@ -2,12 +2,19 @@ import { Copy, Database, Download, FileSpreadsheet, Upload, X } from 'lucide-rea
 import { useMemo, useState } from 'react';
 import { champ } from '../data/champions';
 import { fromJSON, toJSON } from '../engine/draft';
-import { CSV_COLUMNS, SAMPLE_GRID_JSON, SAMPLE_PRO_CSV, importMatchData, type ImportResult } from '../engine/importer';
+import { CSV_COLUMNS, SAMPLE_GRID_JSON, SAMPLE_PRO_CSV, importMatchData, isSyntheticSource, type ImportResult } from '../engine/importer';
 import type { Series, TeamProfile } from '../engine/types';
+import { DataBadge } from './DataBadge';
 import { RoleCrest } from './Glyphs';
 import { ReportButton } from './ReportButton';
 
 export type ModalTab = 'json' | 'match';
+
+/** One-click synthetic pro-scrim logs: two different fictional opponents. */
+const SAMPLES = [
+  { text: SAMPLE_PRO_CSV, icon: FileSpreadsheet, label: 'Load 12-Game Split Scrim CSV', about: 'Synthetic · Ironvale Esports · four weeks of scrims · grubs-first' },
+  { text: SAMPLE_GRID_JSON, icon: Database, label: 'Load GRID-Style Bo5 Series JSON', about: 'Synthetic · Tidewater Esports · one Hard Fearless Bo5 · drake-first' },
+];
 
 interface Props {
   series: Series;
@@ -33,17 +40,21 @@ export function JsonModal({ series, initialTab = 'json', onClose, onImport, onSc
           <button className="btab" role="tab" aria-selected={tab === 'json'} onClick={() => setTab('json')}>
             Series JSON
           </button>
-          <button className="btab" role="tab" aria-selected={tab === 'match'} onClick={() => setTab('match')}>
-            Import Match Data (GRID JSON / Pro CSV)
+          <button className="btab log" role="tab" aria-selected={tab === 'match'} onClick={() => setTab('match')}>
+            <Upload size={12} /> Import Match Log · Pro CSV / GRID JSON
           </button>
         </div>
-        {tab === 'json' ? <SeriesJson series={series} onImport={onImport} flash={flash} /> : <MatchImport series={series} onScout={onScout} />}
+        {tab === 'json' ? (
+          <SeriesJson series={series} onImport={onImport} flash={flash} onImportLog={() => setTab('match')} />
+        ) : (
+          <MatchImport series={series} onScout={onScout} />
+        )}
       </div>
     </div>
   );
 }
 
-function SeriesJson({ series, onImport, flash }: Pick<Props, 'series' | 'onImport' | 'flash'>) {
+function SeriesJson({ series, onImport, flash, onImportLog }: Pick<Props, 'series' | 'onImport' | 'flash'> & { onImportLog: () => void }) {
   const [text, setText] = useState(() => toJSON(series));
   const [error, setError] = useState<string | null>(null);
 
@@ -75,6 +86,15 @@ function SeriesJson({ series, onImport, flash }: Pick<Props, 'series' | 'onImpor
 
   return (
     <>
+      <div className="imp-cta">
+        <Upload size={14} />
+        <span>
+          <b>New opponent? Import their match log.</b> Pools, ban rates, pinch bans and the Draft Coach recompute from the games.
+        </span>
+        <button className="tbtn gold" onClick={onImportLog}>
+          Import Match Log
+        </button>
+      </div>
       <p className="muted" style={{ margin: 0 }}>
         Share prep between head coach, assistant and analysts. Imports are replayed through the draft engine, so an illegal Fearless state is rejected.
       </p>
@@ -119,21 +139,25 @@ function MatchImport({ series, onScout }: Pick<Props, 'series' | 'onScout'>) {
     }
   }, [text]);
   const res = parsed && 'ok' in parsed ? parsed.ok : null;
+  const synthetic = !!res?.profile.source && isSyntheticSource(res.profile.source);
 
   return (
     <>
       <p className="muted" style={{ margin: 0 }}>
-        Paste the scouted team&apos;s match log. One CSV row per game: <code className="code">{CSV_COLUMNS.join(',')}</code>, picks in TOP|JGL|MID|BOT|SUP order (optionally <code className="code">Handle:Champion</code>). GRID-style JSON follows games → teams → players → character, with bans from draftActions. Parsing runs locally and replaces {series.away.tag} as the opponent; draft state is untouched.
+        Load a sample or paste the scouted team&apos;s log. CSV, one row per game: <code className="code">{CSV_COLUMNS.join(',')}</code>, picks in TOP|JGL|MID|BOT|SUP order (optionally <code className="code">Handle:Champion</code>). GRID-style JSON: games → teams → players → character, bans from draftActions; mark one Fearless series <code className="code">fearless: true</code> to tier by pick order. Parsing runs locally, replaces {series.away.tag} as the opponent and leaves the draft untouched.
       </p>
       <div className="imp">
         <div className="imp-in">
-          <div className="row" style={{ justifyContent: 'flex-start' }}>
-            <button className="tbtn" onClick={() => setText(SAMPLE_PRO_CSV)}>
-              <FileSpreadsheet size={12} /> Load sample Pro CSV
-            </button>
-            <button className="tbtn" onClick={() => setText(SAMPLE_GRID_JSON)}>
-              <Database size={12} /> Load sample GRID JSON
-            </button>
+          <div className="samples">
+            {SAMPLES.map(({ text: sample, icon: Icon, label, about }) => (
+              <button key={label} className="sample" aria-pressed={text === sample} onClick={() => setText(sample)}>
+                <Icon size={15} />
+                <span>
+                  <b>{label}</b>
+                  <small>{about}</small>
+                </span>
+              </button>
+            ))}
           </div>
           <textarea
             className="field"
@@ -149,7 +173,9 @@ function MatchImport({ series, onScout }: Pick<Props, 'series' | 'onScout'>) {
       </div>
       <div className="row">
         <span className="muted imp-foot">
-          {res ? `${res.format === 'pro-csv' ? 'Pro CSV' : 'GRID JSON'} · ${res.games.length} games · ${res.warnings.length} warning${res.warnings.length === 1 ? '' : 's'}` : 'Samples are synthetic: fictional team and handles.'}
+          {res
+            ? `${synthetic ? 'Synthetic · fictional team · ' : ''}${res.format === 'pro-csv' ? 'Pro CSV' : 'GRID JSON'} · ${res.games.length} game${res.games.length === 1 ? '' : 's'} · ${res.warnings.length} warning${res.warnings.length === 1 ? '' : 's'}`
+            : 'Samples are synthetic: fictional teams and handles.'}
         </span>
         <button className="tbtn primary" disabled={!res} onClick={() => res && onScout(res.profile)}>
           <Upload size={12} /> Load as opponent scouting profile
@@ -162,12 +188,16 @@ function MatchImport({ series, onScout }: Pick<Props, 'series' | 'onScout'>) {
 function Preview({ parsed }: { parsed: { ok: ImportResult } | { err: string } | null }) {
   if (!parsed) return <div className="imp-out empty">Paste data or load a sample to preview the scouting profile.</div>;
   if ('err' in parsed) return <div className="imp-out"><div className="flag" role="alert">{parsed.err}</div></div>;
-  const { profile: p, wins, losses, warnings } = parsed.ok;
+  const { profile: p, wins, losses, warnings, byPickOrder } = parsed.ok;
   const m = p.macro;
   return (
     <div className="imp-out" aria-label="Scouting profile preview">
       <div className="imp-team">
         <b>{p.name}</b> <span className="mono muted">{p.tag} · {wins}–{losses}</span>
+      </div>
+      <div className="imp-badge">
+        {p.source && <DataBadge source={p.source} />}
+        {byPickOrder && <span className="muted">tiers by pick order</span>}
       </div>
       <table className="imp-pool">
         <tbody>
@@ -179,7 +209,7 @@ function Preview({ parsed }: { parsed: { ok: ImportResult } | { err: string } | 
               <td className="hd">{pl.handle}</td>
               <td>
                 {pl.pool.slice(0, 3).map((e) => (
-                  <span key={e.champ} className={`chip${e.tier === 'Signature' ? ' sig' : ''}`} title={`${champ(e.champ).name} · ${e.tier} · ${e.games} games · ${e.winRate}% WR`}>
+                  <span key={e.champ} className={`chip${e.tier === 'Signature' ? ' sig' : ''}`} title={`${champ(e.champ).name} · ${e.tier} · ${e.games} game${e.games === 1 ? '' : 's'} · ${e.winRate}% WR`}>
                     <i>{e.tier[0]}</i>
                     {champ(e.champ).short}
                   </span>

@@ -1,15 +1,14 @@
 # JetBrains tooling and AI workflow
 
 This file records what is configured in the repository for JetBrains IDEs and
-JetBrains AI agents, and how the project is built and checked. It only describes
-things that exist in the repo or in the work behind it.
+JetBrains AI agents, and how the project is built and checked.
 
 ## What is in the repository
 
 | File | Purpose |
 |---|---|
 | `.idea/runConfigurations/Dev_Server.xml` | npm run configuration for `npm run dev` (Vite dev server) |
-| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 186 tests) |
+| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 199 tests) |
 | `.idea/runConfigurations/Build_Pages.xml` | npm run configuration for `npm run build:pages` (GitHub Pages bundle in `docs/`) |
 | `.junie/guidelines.md` | Project guidelines that Junie reads before working: architecture, invariants, CSS rules, test commands |
 
@@ -31,13 +30,44 @@ README.
   chips, no coloured side stripes, 1280×800 frame), so automated edits that drift
   from the design fail the suite.
 - `?demo=mid` gives a fixed mid-draft state for screenshot comparisons.
+- A license spec compares the notices shipped in `docs/` with `node_modules/`, so
+  a new runtime dependency without its notice fails `Run Tests`.
 
 ## Engineering & verification workflow
 
 1. Implement rules and evaluation inside pure `src/engine/` first (zero React or browser globals, enforced by a unit test).
-2. Pin every edge case in `src/engine/draft.test.ts`. The suite has **186 tests**, including a seeded 2,400-command Fearless legality fuzzer.
+2. Pin every edge case in `src/engine/draft.test.ts`. The suite has **199 tests**, including a seeded 2,400-command Fearless legality fuzzer.
 3. Run the shared `.idea/runConfigurations/` (`Run Tests`, `Dev Server`, `Build Pages`) or the single gate: `npm run typecheck && npm test && npm run build && npm run build:pages && npm audit --omit=dev`.
-4. Check the production `docs/` bundle in a browser at 1280×800 (`?demo=mid`, Game 5 Silver Scrapes, `#/sheet`) for page scroll and console errors.
+4. Check the production `docs/` bundle in a browser at 1280×800 (`?demo=mid`, Game 5 Silver Scrapes, both one-click match logs, `#/sheet`) for page scroll and console errors.
+
+## Three verification loops from v3.0
+
+Each starts from a rule in `.junie/guidelines.md`, is checked with the
+`Run Tests` run configuration (`npm test`), and ends in a spec that keeps the fix.
+
+### 1. A Fearless Bo5 log scouted every pick as a pocket pick
+
+- **Goal:** one click loads a Bo5 log and the coach recomputes from it.
+- **Rule:** the engine is pure and deterministic, and every behaviour change gets a spec.
+- **Caught by Run Tests:** `tiers a single Fearless series by pick order` failed with `expected [ 'kaisa:Pocket', 'kalista:Pocket' ] to deeply equal [ 'kaisa:Signature', …(4) ]`. Tiers counted games played, and a champion appears only once in a Fearless series.
+- **Change:** `buildScoutProfile` in `src/engine/importer.ts` tiers a log marked `fearless: true` by pick order, and counts games again if any champion repeats.
+- **Regression tests:** `one-click match logs` in `src/engine/draft.test.ts`, including a legality check on the Bo5 sample (50 different picks, no ban of a locked champion) and identical pools, pinch bans and coach calls on every load.
+
+### 2. Coaching notes still timed fights around turret plates
+
+- **Goal:** every note and phase label matches Season 2026, where plates are permanent.
+- **Rule:** "A spec scans `src/` and the docs for retired 2025 terms; extend its pattern when a patch changes them."
+- **Caught by Run Tests:** with the plate fall time added to the pattern, the scan failed on `src/data/presets.ts`.
+- **Change:** two preset notes, and Early / Mid / Late labelled as game-state windows on the spike chart, stage sheet and Discord brief.
+- **Regression test:** `keeps retired 2025 objective names and timings out of the app, its presets and its docs`.
+
+### 3. The shipped site carried only the font licenses
+
+- **Goal:** `docs/THIRD_PARTY_LICENSES.txt` ships every notice.
+- **Rule:** added to `.junie/guidelines.md`: the two source copies are identical, carry every runtime dependency's notice verbatim, and reach `docs/` through the `Build Pages` run configuration.
+- **Caught by Run Tests:** `src/licenses.test.ts` failed against the old bundle: `lucide-react: expected 'THIRD-PARTY FONT LICENSES (SIL Open F…' to contain 'ISC License…'`.
+- **Change:** React, lucide-react and Vite notices added to `public/THIRD_PARTY_LICENSES.txt` from `node_modules/`, then `Build Pages`.
+- **Regression test:** `src/licenses.test.ts` compares every runtime dependency's `LICENSE` with the shipped file.
 
 ## Three Junie & WebStorm verification loops from v2.9
 

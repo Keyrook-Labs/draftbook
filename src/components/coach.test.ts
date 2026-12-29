@@ -36,6 +36,7 @@ function coach(series: Series) {
       onDeleteBranch: noop,
       onNotes: noop,
       onCompare: () => null,
+      onImportLog: noop,
     }),
   );
   const cards: string[] = html.match(/<button class="rec (?:lead|alt)".*?<\/button>/gs) ?? [];

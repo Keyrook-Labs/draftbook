@@ -2,7 +2,7 @@
 
 **Category:** 2 (League of Legends): Macro Scouting & Fearless Draft Management System
 
-**Tagline:** Fearless draft desk for LoL coaches: tracks every lockout, shows which champion pools are running dry, explains each pick and ban, and shares Bo5 prep as a link, stage sheet or report.
+**Tagline:** Fearless draft desk for LoL coaches: load an opponent's match log, watch pools and pinch bans recompute, see why each call ranks, and share Bo5 prep as a link, stage sheet or report.
 
 ## Inspiration
 
@@ -13,6 +13,14 @@ track this in spreadsheets. Those sheets don't enforce the rules, can't tell you
 which opponent pool is close to empty, and fall apart once games are played on
 alternating sides. We wanted the tool a Cloud9 analyst would actually keep open
 between games.
+
+## New in v3.0
+
+- **Match logs drive the coach.** **Import Match Log** sits on the Scout tab. One click loads a 12-game split scrim CSV or a GRID-style Hard Fearless Bo5 JSON, two different synthetic opponents, and every pool, Phase-1 ban rate, macro tendency, pool-survival call and pinch-ban score is recomputed from the games, along with the Draft Coach.
+- **`DATA-DRIVEN · N games parsed`.** The Scout tab and the printed stage sheet say when the opponent was parsed from a log, and keep the synthetic-data disclosure beside it.
+- **Pool tiers that understand Fearless.** A champion can appear only once in a Fearless series, so a one-series log is tiered by pick order: what they took in Games 1–2 is Signature.
+- **Season 2026 timing.** Turret plates no longer fall off since Patch 26.1, so Early / Mid / Late are labelled as game-state windows and no coaching note waits on a plate timer.
+- **Complete license bundle.** The site serves the font, React, lucide-react and Vite notices in one file, and a test checks them against the installed packages.
 
 ## New in v2.9
 
@@ -44,7 +52,7 @@ between games.
 - Exports a Markdown coaching report for the whole series in one click.
 - Includes an opponent scouting dossier: comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets.
 - Forecasts pool survival for both teams over a Bo3 or Bo5: Signature and Comfort champions left per player for the next game (`SAFE` 4+, `WATCH` 3, `PINCH RISK` 2, `CRITICAL` 1 or none), under Hard or Soft Fearless.
-- Imports a scouted team's match history from a compact Pro CSV or GRID-style series JSON and turns it into the opponent profile (pools by tier, Phase-1 ban rates by side, first-objective rates). A one-click synthetic sample shows the parse.
+- Imports a scouted team's match history from a compact Pro CSV or GRID-style series JSON and turns it into the opponent profile (pools by tier, Phase-1 ban rates by side, first-objective rates), badged `DATA-DRIVEN` on the Scout tab and stage sheet. Two one-click synthetic logs show it, and a live preview shows the parse before it is applied.
 - Hovering any open champion shows a tactical callout: power spikes, synergy with your picks, matchups into drafted enemies, and the Fearless cost for later games.
 - Forecasts the Tier-1 meta cliff across the series: champions left per role in every game under Hard and Soft Fearless, projected with the coach's own picks.
 - Saves up to four what-if branches per series and switches between them instantly, next to a series attrition matrix (cumulative lockout G1→G5 and the role pool that runs dry first).
@@ -56,7 +64,7 @@ between games.
 ## How we built it
 
 - **Vite + React 19 + strict TypeScript**, shipped as a static site with no backend.
-- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `flex.ts`, `poolSurvival.ts`, `branchDiff.ts`, `cliff.ts`, `shareLink.ts`, `seriesReport.ts`, `seriesSim.ts`, `hotkeys.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 186 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), tactical callouts, series attrition, the default highlight, pool survival (Hard vs Soft Fearless, the `CRITICAL` alert), the stage sheet's ban list agreeing with the survival call at every draft step of every preset, lossless share-link round-trips for every preset in Hard, Soft and Standard Bo3 and Bo5, the 2,000-character budget, refusal of every single-character edit and truncation and of well-formed links that break Fearless, the Tier-1 cliff across Games 1 to 5, mode-switch, branch-load and redraft refusals, a seeded run of 2,400 random series commands that reloads the series after each one that succeeds, the Game 5 preset down to a server render of its stage sheet, flex matching (including chains that single-role elimination misses), flex teammates moving and undo moving them back, the Phase-1 concealment score, and the coaching report: its structure for a 40-lock Game 5 series, escaping of mentions, pipes, HTML and links, its file name and its download, the series simulator (every preset in Bo3 and Bo5 under all three modes, 50 Hard Fearless locks after five games, random mid-series states and exact undo), the counter-draft alert (every suggestion is a champion you can lock), the stage hotkeys (typing, dialogs, modifiers and held keys), the Bo3 switch guard, undo after hand-moved flex roles (`undo(act(s))` returns `s` across random drafts), the #1 card adding up to its score, and a scan that fails the test run if retired 2025 objective names or timings come back.
+- A **pure, immutable engine** (`draft.ts`, `macro.ts`, `flex.ts`, `poolSurvival.ts`, `branchDiff.ts`, `cliff.ts`, `shareLink.ts`, `seriesReport.ts`, `seriesSim.ts`, `hotkeys.ts`, `importer.ts`). Every command takes a series and returns a new one, and the React layer only renders engine views. That's why the 199 Vitest specs cover the same code the desk runs: draft order, Hard/Soft lock propagation across five games, lock provenance, the turn clock, the Discord brief (exact Markdown for Game 1 and `?demo=mid` Game 3), undo, side swap, flex swap, damage and spike math, pinch-ban ranking, Step/Play out determinism, the `?demo=mid` state, branches, the branch comparator (zero delta on identical branches, diverging picks, Game 4 Fearless fallout, mismatched draft steps, the one-click pair from every draft step of every preset), JSON round-trip, the CSV/GRID importer (including malformed input), both one-click logs (two distinct opponents, a Bo5 that is legal under Hard Fearless, pick-order tiers, and pools, pinch bans and coach calls that recompute identically on every run), the `DATA-DRIVEN` badge and disclosure on the Scout tab and stage sheet, the shipped license bundle, tactical callouts, series attrition, the default highlight, pool survival (Hard vs Soft Fearless, the `CRITICAL` alert), the stage sheet's ban list agreeing with the survival call at every draft step of every preset, lossless share-link round-trips for every preset in Hard, Soft and Standard Bo3 and Bo5, the 2,000-character budget, refusal of every single-character edit and truncation and of well-formed links that break Fearless, the Tier-1 cliff across Games 1 to 5, mode-switch, branch-load and redraft refusals, a seeded run of 2,400 random series commands that reloads the series after each one that succeeds, the Game 5 preset down to a server render of its stage sheet, flex matching (including chains that single-role elimination misses), flex teammates moving and undo moving them back, the Phase-1 concealment score, and the coaching report: its structure for a 40-lock Game 5 series, escaping of mentions, pipes, HTML and links, its file name and its download, the series simulator (every preset in Bo3 and Bo5 under all three modes, 50 Hard Fearless locks after five games, random mid-series states and exact undo), the counter-draft alert (every suggestion is a champion you can lock), the stage hotkeys (typing, dialogs, modifiers and held keys), the Bo3 switch guard, undo after hand-moved flex roles (`undo(act(s))` returns `s` across random drafts), the #1 card adding up to its score, and a scan that fails the test run if retired 2025 objective names or timings come back.
 - **Replay-validated imports.** `fromJSON` replays every action through the rules, so a shared file or link cannot contain an illegal Fearless state.
 - **A zero-dependency link codec.** A binary record (one byte per pick or ban, three bits per role), a CRC-32 and base64url. Team profiles travel only when they differ from the preset. The `v1` format is pinned by a test so links already in a chat keep opening.
 - **Transparent math.** All formulas are in `docs_dev/METHODOLOGY.md`. A recommendation's score is exactly the sum of the reasons it lists.
@@ -75,8 +83,9 @@ between games.
 
 - Opening the app drops you into a live Game 3 Bo5 state with 20 champions locked and a real pinch-ban decision to make.
 - Each recommendation explains itself, and each formula is documented and tested.
+- A pasted or one-click match log rebuilds the opponent in front of you: pools, ban rates, pinch bans and coach calls change on the same screen, and the numbers say how many games they came from.
 - One click on **Play out G3** drafts the rest of the game with the coach's own recommendations, which fills the charts and carries the new lockouts into Game 4.
-- Typecheck, tests, production build and GitHub Pages build all pass. A headless-Chrome pass of the v2.9 build at 1280×800 covered the 2026 labels, both Bo3 switches, undo after a flex swap and every draft step of all four presets, and found no page scroll and no console errors. `npm audit --omit=dev` reports 0 vulnerabilities.
+- Typecheck, tests, production build and GitHub Pages build all pass. A headless-Chrome pass of the v3.0 build at 1280×800 ran both one-click logs on all four presets, played each open game out slot by slot, and checked the badge, disclosure and one-page stage sheet. It found no page scroll, clipped panel or console error. `npm audit --omit=dev` reports 0 vulnerabilities.
 
 ## What we learned
 
@@ -94,8 +103,9 @@ that budget directly.
 
 The presets are **curated synthetic scrim scenarios**. Opponent teams, player
 handles, pools, win rates and tendencies are fictional, and Cloud9 slots are
-labelled by role only. The importer samples use a fictional team. No GRID or official player statistics are included or
-claimed.
+labelled by role only. The two importer logs use fictional teams and declare
+themselves synthetic, and that label travels with the imported profile. No GRID
+or official player statistics are included or claimed.
 
 ## Try it
 

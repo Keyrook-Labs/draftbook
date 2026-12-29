@@ -15,13 +15,13 @@ Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Sco
 |---|---|
 | ![Game 5 preset, C9 vs Ironclad at 2–2: 40 champions locked in the pool grid, every role pool on both teams marked CRITICAL, and the coach call to pinch-ban Galio](docs_dev/screenshot-g5.png) | ![A notice reading Cannot switch to Hard Fearless: Orianna played in both G1 and G2, over a Soft Fearless board that has not changed](docs_dev/screenshot-guard.png) |
 
-| Scout · APX dossier | A4 landscape stage sheet |
+| Scout · built from a match log | A4 landscape stage sheet |
 |---|---|
-| ![Scout tab: the Pool Survival strip for both teams above Apex Legion comfort pools, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable A4 stage sheet with Copy Link, Copy Discord Brief, Export Report (.md) and Print above it: lockouts for Games 1 to 5, the current draft, the four Season 2026 objective windows, pinch bans, the pool survival table and ruled coach notes](docs_dev/screenshot-sheet.png) |
+| ![Scout tab after importing the 12-game CSV: an Import Match Log button in the Pool Survival header, Ironvale Esports pools badged DATA-DRIVEN · 12 games parsed, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable A4 stage sheet with Copy Link, Copy Discord Brief, Export Report (.md) and Print above it: lockouts for Games 1 to 5, the current draft, the four Season 2026 objective windows, pinch bans, the pool survival table and ruled coach notes](docs_dev/screenshot-sheet.png) |
 
-Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` stepped back with `Z` to Cloud9's BP3, the sheet shot is `?demo=mid#/sheet`, the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**, and the cliff shot is `?demo=mid` on **Branches & Plan → Tier-1 Cliff**. The scout shot is the default Game 3 BP1 state. The Silver Scrapes shot is the Game 5 preset on the Scout tab. The refusal shot is Soft Fearless with Apex taking Orianna in Game 2, after a click on **HARD**.
+Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` stepped back with `Z` to Cloud9's BP3, the sheet shot is `?demo=mid#/sheet`, the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**, and the cliff shot is `?demo=mid` on **Branches & Plan → Tier-1 Cliff**. The scout shot is the default Game 3 BP1 state after loading the 12-game CSV, and the import shot has the Bo5 JSON loaded. The Silver Scrapes shot is the Game 5 preset on the Scout tab. The refusal shot is Soft Fearless with Apex taking Orianna in Game 2, after a click on **HARD**.
 
-![Import Match Data tab with the sample Pro CSV parsed into a live scouting profile preview](docs_dev/screenshot-import.png)
+![Import Match Log tab: two one-click samples, the GRID-style Bo5 JSON loaded, and the parsed preview for Tidewater Esports badged DATA-DRIVEN · 5 games parsed, tiers by pick order](docs_dev/screenshot-import.png)
 
 ![Architecture](docs_dev/ARCHITECTURE.svg)
 
@@ -38,6 +38,14 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## New in v3.0
+
+- **Match logs drive the coach.** **Import Match Log** sits on the Scout tab and in the `JSON` dialog. Two one-click synthetic pro-scrim logs load there: a 12-game split CSV (Ironvale Esports, grubs-first) and a GRID-style Hard Fearless Bo5 JSON (Tidewater Esports, drake-first). Loading either one recomputes comfort pools, Phase-1 ban rates, macro DNA, pool survival, pinch-ban scores and the Draft Coach.
+- **`DATA-DRIVEN · N games parsed`.** The Scout tab and the stage sheet badge a parsed opponent. When the log declares itself synthetic, as both samples do, the stage sheet footer, report and Discord brief say so.
+- **Pool tiers that understand Fearless.** No champion repeats within a Fearless series, so games played cannot rank a one-series log. A GRID-style log marked `fearless: true` is tiered by pick order instead: Games 1–2 Signature, 3–4 Comfort, 5 Pocket.
+- **Season 2026 timing.** Turret plates have been permanent since [Patch 26.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-26-1-notes/), so no note times a fight around them falling. Early / Mid / Late are labelled as game-state windows.
+- **Complete license bundle.** [`THIRD_PARTY_LICENSES.txt`](THIRD_PARTY_LICENSES.txt) ships with the site: the OFL font licenses plus the React, lucide-react and Vite notices. A spec checks them against `node_modules/`.
 
 ## New in v2.9
 
@@ -78,7 +86,7 @@ DRAFTBOOK answers those questions live during the draft.
   - A board opened from a link is **not saved** over your own prep. Click **Save** in the header (twice if you already have a saved series) to keep it.
 - **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: cumulative lockouts for every game in the series, the current draft, damage and power spikes, each comp's score for the four objective windows, pinch bans, opponent macro DNA, the pool survival table, and the gameplan above ruled lines. It also has **Copy Link**, **Copy Discord Brief** and **Export Report (.md)**.
 - **Coaching report.** **Export Report (.md)** downloads the whole series as one Markdown file for the staff (also in the `JSON` dialog), including both comps' scores for the objective windows.
-- **Match-data importer.** The `JSON` button opens Import / Export. Its second tab, **Import Match Data (GRID JSON / Pro CSV)**, parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load sample Pro CSV** fills in a 12-game synthetic log so the parse can be checked in one click; **Load as opponent scouting profile** swaps it into the active series without touching the draft. Malformed rows are rejected with a line number.
+- **Match-log importer.** **Import Match Log** (Scout tab, or the second tab of the `JSON` dialog) parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load 12-Game Split Scrim CSV** and **Load GRID-Style Bo5 Series JSON** fill in the two synthetic logs, with a live preview. **Load as opponent scouting profile** swaps the opponent in without touching the draft. Malformed rows are rejected with a line number.
 - **Tactical callout.** Hovering or focusing an open champion shows a floating card: archetype and Early/Mid/Late spikes, the lanes it would hide (**Flex bluff**, Pick Phase 1), synergy with your current picks, matchups into drafted enemies (`+ Punishes Smolder weak early lane`, `− Blind risk: Karma & Nami still open`), and the Fearless cost for the rest of the series (`Leaves 5 Support Engage picks for G4–G5`, `Denies Halberd's last Signature SUP for the series`). The card is fixed-position and clamped to the viewport, so the layout never moves.
 - **Series attrition.** The Branches & Plan tab shows cumulative lockout across the series (`10 → 20 → 27 live → 37 → 47` in `?demo=mid`), each role's surviving pool for both teams, and the role that runs dry first (`APX SUP runs dry first: 2 pool picks left`).
 - **Series JSON.** Copy, download or import the whole series. Imports are replayed through the rules engine, so a file with an illegal Fearless state is rejected.
@@ -87,7 +95,7 @@ The 71 champions ship with hand-authored coaching metadata and monogram emblems.
 
 ## Data disclaimer
 
-All four preset series, and both importer samples (fictional team "Ironvale Esports"), are **curated synthetic scrim scenarios**. Opponent team
+All four preset series, and both importer samples (fictional teams "Ironvale Esports" and "Tidewater Esports"), are **curated synthetic scrim scenarios**. Opponent team
 names, player handles, comfort pools, win rates, ban tendencies and macro
 tendencies are fictional. Cloud9 player slots are labelled by role only. None of
 it is GRID or official match data. Scoring formulas are documented in
@@ -137,16 +145,18 @@ src/
   engine/cliff.ts      Tier-1 meta cliff across the series, Hard against Soft Fearless
   engine/seriesSim.ts  Sim to G5: every unfinished game drafted with the coach's #1, and its one-step undo
   engine/hotkeys.ts    What 1–5, / and Shift+1–5 do, given focus and modifiers
-  engine/draft.test.ts Vitest engine suite (175 tests)
+  engine/draft.test.ts Vitest engine suite (182 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid, opening ?s= links
   components/          Side columns, series bar, champion pool, workbench, branch comparator, cliff matrix,
-                       share and report buttons, the download helper, link and conflict notices,
-                       charts, stage sheet
+                       match-log dialog and DATA-DRIVEN badge, share and report buttons, the download
+                       helper, link and conflict notices, charts, stage sheet
   components/sheet.test.ts  Server render of the stage sheet (2 tests)
   components/export.test.ts Report download and both Export buttons (3 tests)
   components/coach.test.ts  Server render of the Draft Coach cards (6 tests)
+  components/scout.test.ts  Scout tab and stage sheet before and after a match-log import (3 tests)
+  licenses.test.ts     The shipped license bundle against node_modules/ (3 tests)
   styles/              Broadcast desk CSS + print sheet CSS
 ```
 
@@ -162,12 +172,12 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (186 tests)
+npm test             # vitest (199 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v2.9, headless Chrome at 1280×800 covered the Season 2026 labels on the desk, stage sheet and exported report; the refused and allowed Bo5 → Bo3 switches; the Gragas → Jungle, Lee Sin, `Z` sequence; and every draft step of all four presets, checking that the #1 card shows each reason uncut with no page scroll and that the stage sheet stays on one page on screen and in print. There were no console or HTTP errors. `npm audit --omit=dev` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v3.0, headless Chrome at 1280×800 covered both one-click logs, opened from the Scout button and from the `JSON` dialog; the badge and disclosure on the Scout tab and the stage sheet, which still prints on one page; the same board and coach calls on a second load, and the badge after a reload; and both logs on all four presets with the open game played out slot by slot (136 slots). There was no page scroll, clipped panel, console error or failed request. `npm audit --omit=dev` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 
@@ -177,4 +187,4 @@ WebStorm / IntelliJ run configurations (Dev Server, Run Tests, Build Pages) are 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). Notices for the bundled fonts and libraries are in [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt), which the site also serves.

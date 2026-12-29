@@ -20,6 +20,7 @@ import { analyzePoolSurvival, sheetPinchBans, type PoolSurvival, type RoleSurviv
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from '../engine/types';
 import type { Toast } from '../state';
 import { BriefButton } from './BriefButton';
+import { DataBadge } from './DataBadge';
 import { ReportButton } from './ReportButton';
 import { ShareButton } from './ShareButton';
 import { STATUS_CLASS } from './SurvivalStrip';
@@ -29,7 +30,8 @@ const SIDES: readonly Side[] = ['blue', 'red'];
 const TEAMS: readonly TeamKey[] = ['home', 'away'];
 const SIDE_NAME: Record<Side, string> = { blue: 'Blue', red: 'Red' };
 const MODE_NAME: Record<FearlessMode, string> = { hard: 'Hard Fearless', soft: 'Soft Fearless', standard: 'Standard' };
-const PHASES: [GamePhase, string][] = [['early', 'Early 0–14'], ['mid', 'Mid 14–26'], ['late', 'Late 26+']];
+/** Game-state windows for the spike model, not turret-plate timers. */
+const PHASES: [GamePhase, string][] = [['early', 'Early ≈0–14m'], ['mid', 'Mid ≈14–26m'], ['late', 'Late ≈26m+']];
 const PHASE_NAME: Record<GamePhase, string> = { early: 'Early', mid: 'Mid', late: 'Late' };
 const STAMP = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 
@@ -358,6 +360,9 @@ function DamageSpikes({ series }: { series: Series }) {
               </td>
             ))}
           </tr>
+          <tr className="sh-phase-head">
+            <th colSpan={3}>Spikes by game-state window</th>
+          </tr>
           {PHASES.map(([phase, label]) => (
             <tr key={phase}>
               <th>{label}</th>
@@ -408,7 +413,8 @@ function OpponentIntel({ series, survival }: { series: Series; survival: PoolSur
   return (
     <section className="sh-intel">
       <h2>
-        Pinch bans · G{game} <span>{series.away.tag}</span>
+        Pinch bans · G{game}
+        {series.away.source ? <DataBadge source={series.away.source} /> : <span>{series.away.tag}</span>}
       </h2>
       <ol className="sh-pinch">
         {/* The survival call's ban gets its own row, boxed like the call itself. */}
@@ -440,7 +446,7 @@ function OpponentIntel({ series, survival }: { series: Series; survival: PoolSur
           First drake <b>{m.firstDrakePrio}%</b>
         </li>
         <li>
-          Top-side path <b>{m.jgPathTop}%</b>
+          Top-side path{series.away.source ? ' (proxy)' : ''} <b>{m.jgPathTop}%</b>
         </li>
         <li>
           Herald → tower <b>{m.heraldToTower}%</b>

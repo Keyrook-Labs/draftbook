@@ -26,7 +26,7 @@ const SIDE: Record<Side, { dot: string; name: string }> = {
   red: { dot: '🔴', name: 'Red' },
 };
 
-const PHASE = { early: 'Early (0–14m)', mid: 'Mid (14–26m)', late: 'Late (26m+)' } as const;
+const PHASE = { early: 'Early (≈0–14m)', mid: 'Mid (≈14–26m)', late: 'Late (≈26m+)' } as const;
 
 export function formatDiscordBrief(series: Series): string {
   const g = activeGame(series);
@@ -84,7 +84,7 @@ export function formatDiscordBrief(series: Series): string {
     if (!w) return `${tag(s.team)} no window`;
     return `${tag(s.team)} ${PHASE[w.phase]}${w.lead === null ? ' peak' : ` +${w.lead}`}`;
   });
-  lines.push('**Power-spike window**', windows.join(' · '));
+  lines.push('**Power-spike window (game state)**', windows.join(' · '));
 
   const imported = series.away.source;
   lines.push(

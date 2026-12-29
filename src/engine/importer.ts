@@ -23,6 +23,9 @@ import {
  *    (games → teams → players → character, plus draftActions). It has not
  *    been tested against a live GRID feed.
  *
+ * A log can declare itself synthetic (a `# Synthetic …` CSV comment, or
+ * `synthetic: true` in JSON), which the profile's source label then carries.
+ *
  * Pure and deterministic: same text in, same profile out. No network.
  */
 
@@ -34,6 +37,11 @@ export class ImportError extends Error {
 }
 
 export type ImportFormat = 'pro-csv' | 'grid-json';
+
+const SYNTHETIC_PREFIX = 'synthetic ';
+
+/** True when the imported log declared itself synthetic. */
+export const isSyntheticSource = (source: NonNullable<TeamProfile['source']>): boolean => source.label.startsWith(SYNTHETIC_PREFIX);
 
 /** One game of the scouted team, normalised from either input format. */
 export interface ScoutGame {
@@ -57,6 +65,8 @@ export interface ImportResult {
   wins: number;
   losses: number;
   warnings: string[];
+  /** One Fearless series: pool tiers come from pick order, not games played. */
+  byPickOrder: boolean;
 }
 
 // ── Champion & value resolution ─────────────────────────────────────────────
@@ -182,9 +192,10 @@ function parseTeamDirective(line: string): TeamMeta | null {
   return { name: m[1], tag: (m[2] ?? tagFrom(m[1])).toUpperCase() };
 }
 
-export function parseProCsv(text: string): { games: ScoutGame[]; meta: TeamMeta | null; warnings: string[] } {
+export function parseProCsv(text: string): { games: ScoutGame[]; meta: TeamMeta | null; warnings: string[]; synthetic: boolean } {
   const warnings: string[] = [];
   let meta: TeamMeta | null = null;
+  let synthetic = false;
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   let header: string[] | null = null;
   const games: ScoutGame[] = [];
@@ -197,6 +208,7 @@ export function parseProCsv(text: string): { games: ScoutGame[]; meta: TeamMeta 
     if (!line) continue;
     if (line.startsWith('#')) {
       meta = parseTeamDirective(line) ?? meta;
+      synthetic ||= /^#\s*synthetic\b/i.test(line);
       continue;
     }
     let cells: string[];
@@ -258,7 +270,7 @@ export function parseProCsv(text: string): { games: ScoutGame[]; meta: TeamMeta 
     });
   }
   if (!header) throw new ImportError('CSV is empty: expected a header row');
-  return { games, meta, warnings };
+  return { games, meta, warnings, synthetic };
 }
 
 // ── GRID-style JSON ─────────────────────────────────────────────────────────
@@ -290,7 +302,7 @@ const CLOUD9_RE = /^(cloud ?9|c9)$/i;
  * Parse GRID-style series JSON. `scout` picks which team to profile (name or
  * tag); by default it is the team that is not Cloud9 and appears most often.
  */
-export function parseGridJson(text: string, scout?: string): { games: ScoutGame[]; meta: TeamMeta; warnings: string[] } {
+export function parseGridJson(text: string, scout?: string): { games: ScoutGame[]; meta: TeamMeta; warnings: string[]; synthetic: boolean; fearless: boolean } {
   let raw: unknown;
   try {
     raw = JSON.parse(text);
@@ -303,8 +315,13 @@ export function parseGridJson(text: string, scout?: string): { games: ScoutGame[
   if (isObj(root) && isObj(root.seriesState)) root = root.seriesState;
   if (isObj(root) && isObj(root.series) && Array.isArray((root.series as Obj).games)) root = root.series;
   if (!isObj(root) || !Array.isArray(root.games)) throw new ImportError('GRID JSON needs a "games" array');
-  const rawGames = root.games as unknown[];
-  if (rawGames.length === 0) throw new ImportError('GRID JSON has no games');
+  const listedGames = root.games as unknown[];
+  if (listedGames.length === 0) throw new ImportError('GRID JSON has no games');
+  // Series order matters for pick-order tiers, so trust sequenceNumber over file order.
+  const seq = (g: unknown) => (isObj(g) ? Number(g.sequenceNumber) : NaN);
+  const rawGames = listedGames.every((g) => Number.isFinite(seq(g))) ? [...listedGames].sort((a, b) => seq(a) - seq(b)) : listedGames;
+  const synthetic = root.synthetic === true;
+  const fearless = root.fearless === true;
   const scoutHint = scout ?? (str(root.scoutTeam) || undefined);
 
   // Pick the scouted team.
@@ -391,7 +408,7 @@ export function parseGridJson(text: string, scout?: string): { games: ScoutGame[
       win: parseFlag(me.won ?? me.win) ?? null,
     });
   });
-  return { games, meta, warnings };
+  return { games, meta, warnings, synthetic, fearless };
 }
 
 // ── Profile builder ─────────────────────────────────────────────────────────
@@ -400,6 +417,9 @@ const pct = (vals: (boolean | null)[]): number | null => {
   const known = vals.filter((v): v is boolean => v !== null);
   return known.length ? Math.round((100 * known.filter(Boolean).length) / known.length) : null;
 };
+
+/** Tier of a champion picked in game `i` (0-based) of one Fearless series. */
+const tierByOrder = (i: number): PoolTier => (i < 2 ? 'Signature' : i < 4 ? 'Comfort' : 'Pocket');
 
 /**
  * Pool tier rule per role, after ranking by games, then wins, then name:
@@ -413,26 +433,37 @@ export function tierFor(games: number, roleGames: number, signaturesSoFar: numbe
   return games >= 2 ? 'Comfort' : 'Pocket';
 }
 
-export function buildScoutProfile(games: ScoutGame[], meta: TeamMeta, format: ImportFormat): Omit<ImportResult, 'warnings'> {
+export function buildScoutProfile(
+  games: ScoutGame[],
+  meta: TeamMeta,
+  format: ImportFormat,
+  log: { synthetic?: boolean; fearless?: boolean } = {},
+): Omit<ImportResult, 'warnings'> {
   if (games.length === 0) throw new ImportError('No usable games found in the match data');
+  // Within one Fearless series no champion repeats, so games played cannot rank a pool.
+  // What the team took first can. A repeat means this is not a single Fearless series.
+  const picked = games.flatMap((g) => g.picks.map((p) => p.champ));
+  const byPickOrder = !!log.fearless && games.length >= 2 && games.length <= 5 && new Set(picked).size === picked.length;
   const roster: Player[] = ROLES.map((role) => {
-    const stats = new Map<string, { games: number; wins: number }>();
+    const stats = new Map<string, { games: number; wins: number; first: number }>();
     const handleCount = new Map<string, number>();
     let roleGames = 0;
-    for (const g of games) {
+    games.forEach((g, i) => {
       const p = g.picks.find((x) => x.role === role);
-      if (!p) continue;
+      if (!p) return;
       roleGames++;
-      const s = stats.get(p.champ) ?? { games: 0, wins: 0 };
+      const s = stats.get(p.champ) ?? { games: 0, wins: 0, first: i };
       s.games++;
       if (g.win) s.wins++;
       stats.set(p.champ, s);
       if (p.player) handleCount.set(p.player, (handleCount.get(p.player) ?? 0) + 1);
-    }
-    const ranked = [...stats.entries()].sort((a, b) => b[1].games - a[1].games || b[1].wins - a[1].wins || champ(a[0]).name.localeCompare(champ(b[0]).name));
+    });
+    const ranked = [...stats.entries()].sort((a, b) =>
+      byPickOrder ? a[1].first - b[1].first : b[1].games - a[1].games || b[1].wins - a[1].wins || champ(a[0]).name.localeCompare(champ(b[0]).name),
+    );
     let sig = 0;
     const pool: PoolEntry[] = ranked.slice(0, 7).map(([id, s]) => {
-      const tier = tierFor(s.games, roleGames, sig);
+      const tier = byPickOrder ? tierByOrder(s.first) : tierFor(s.games, roleGames, sig);
       if (tier === 'Signature') sig++;
       return { champ: id, tier, games: s.games, winRate: Math.round((100 * s.wins) / s.games) };
     });
@@ -462,7 +493,8 @@ export function buildScoutProfile(games: ScoutGame[], meta: TeamMeta, format: Im
   const top = roster
     .flatMap((p) => p.pool.slice(0, 1).map((e) => ({ p, e })))
     .sort((a, b) => b.e.games - a.e.games || b.e.winRate - a.e.winRate || a.p.role.localeCompare(b.p.role))[0];
-  if (top) notes.push(`${top.p.handle} most-played ${champ(top.e.champ).name} ×${top.e.games} (${top.e.winRate}% WR)`);
+  if (byPickOrder) notes.push('Fearless series: tiers follow pick order (G1–G2 signature)');
+  else if (top) notes.push(`${top.p.handle} most-played ${champ(top.e.champ).name} ×${top.e.games} (${top.e.winRate}% WR)`);
   const g = grubs ?? 0;
   const d = drake ?? 0;
   if (g >= 60 && d <= 45) notes.push(`Grubs-first: ${g}% first Voidgrubs, ${d}% first drake. Take bot 2v2 prio for drake 1`);
@@ -486,9 +518,9 @@ export function buildScoutProfile(games: ScoutGame[], meta: TeamMeta, format: Im
       heraldToTower: herald ?? 0,
       notes: notes.slice(0, 4),
     },
-    source: { kind: format, games: games.length, label: `${src} · ${games.length} games` },
+    source: { kind: format, games: games.length, label: `${log.synthetic ? SYNTHETIC_PREFIX : ''}${src} · ${games.length} game${games.length === 1 ? '' : 's'}` },
   };
-  return { format, profile, games, wins, losses };
+  return { format, profile, games, wins, losses, byPickOrder };
 }
 
 /** Detect the format, parse, and build the scouted opponent profile. */
@@ -497,11 +529,11 @@ export function importMatchData(text: string, opts: { scout?: string } = {}): Im
   if (!t) throw new ImportError('Paste a Pro CSV or GRID-style JSON first');
   if (t.startsWith('{') || t.startsWith('[')) {
     const parsed = parseGridJson(t, opts.scout);
-    return { ...buildScoutProfile(parsed.games, parsed.meta, 'grid-json'), warnings: parsed.warnings };
+    return { ...buildScoutProfile(parsed.games, parsed.meta, 'grid-json', parsed), warnings: parsed.warnings };
   }
   const parsed = parseProCsv(t);
   const meta = parsed.meta ?? { name: opts.scout || 'Imported Opponent', tag: tagFrom(opts.scout || 'Imported Opponent') };
-  return { ...buildScoutProfile(parsed.games, meta, 'pro-csv'), warnings: parsed.warnings };
+  return { ...buildScoutProfile(parsed.games, meta, 'pro-csv', parsed), warnings: parsed.warnings };
 }
 
 /** Load an imported profile as the scouted opponent of the active series. Draft state is untouched. */
@@ -542,37 +574,55 @@ function gridTeam(name: string, code: string, side: Side, won: boolean, picks: [
   };
 }
 
-/** GRID Series State–shaped sample (GraphQL envelope, draftActions for bans). Synthetic. */
+/**
+ * One synthetic Hard Fearless Bo5: 50 different champions, and no ban of a
+ * champion an earlier game locked. Per game, from Tidewater's side: blue or red,
+ * result, [first grubs, first drake, herald tower, lane swap], then Tidewater's
+ * picks (TOP → SUP), Cloud9's picks, Tidewater's bans and Cloud9's bans.
+ */
+const BO5: [Side, boolean, [boolean, boolean, boolean, boolean], string, string, string, string][] = [
+  ['blue', true, [false, true, false, false], 'Jayce|Lee Sin|LeBlanc|Kai\'Sa|Rakan', 'Aatrox|Sejuani|Azir|Ezreal|Rell', 'Skarner|Rumble|Kalista|Nautilus|Ambessa', 'Wukong|Orianna|Hwei|Aurora|Vi'],
+  ['red', false, [false, true, true, false], 'Ornn|Nidalee|Syndra|Jhin|Thresh', 'Ambessa|Vi|Ahri|Xayah|Alistar', 'Rumble|Kalista|Hwei|Orianna|Nocturne', 'Skarner|Gnar|Kennen|Ashe|Tristana'],
+  ['blue', true, [false, true, false, true], 'Camille|Jarvan IV|Viktor|Varus|Braum', 'K\'Sante|Maokai|Taliyah|Jinx|Leona', 'Rumble|Aurora|Skarner|Wukong|Renata Glasc', 'Kalista|Hwei|Ashe|Neeko|Bard'],
+  ['red', false, [true, false, false, false], 'Gragas|Viego|Corki|Aphelios|Karma', 'Jax|Xin Zhao|Aurora|Zeri|Nautilus', 'Kalista|Rumble|Galio|Poppy|Renekton', 'Skarner|Hwei|Orianna|Ziggs|Milio'],
+  ['blue', true, [false, true, true, false], 'Sion|Kindred|Sylas|Lucian|Nami', 'Renekton|Poppy|Galio|Smolder|Lulu', 'Rumble|Kalista|Orianna|Gnar|Yone', 'Skarner|Wukong|Hwei|Tristana|Ziggs'],
+];
+
+const TIDEWATER_HANDLES = ['Brine', 'Skua', 'Marrow', 'Kelpie', 'Fathom'];
+const C9_HANDLES = ['C9 Top', 'C9 Jungle', 'C9 Mid', 'C9 Bot', 'C9 Support'];
+
+function bo5Game([side, won, [grubs, drake, herald, swap], mine, theirs, myBans, theirBans]: (typeof BO5)[number], i: number) {
+  const lineup = (handles: string[], picks: string) => picks.split('|').map((c, k): [string, string, string] => [handles[k], ROLE_NAMES[ROLES[k]].toLowerCase(), c]);
+  const blue = (side === 'blue' ? myBans : theirBans).split('|');
+  const red = (side === 'blue' ? theirBans : myBans).split('|');
+  const [bt, rt] = side === 'blue' ? ['tdw', 'c9'] : ['c9', 'tdw'];
+  // Tournament ban order: B R B R B R, then R B R B in Phase 2.
+  const bans: [number, string, string][] = [
+    [1, bt, blue[0]], [2, rt, red[0]], [3, bt, blue[1]], [4, rt, red[1]], [5, bt, blue[2]], [6, rt, red[2]],
+    [13, rt, red[3]], [14, bt, blue[3]], [15, rt, red[4]], [16, bt, blue[4]],
+  ];
+  return {
+    id: `g${i + 1}`,
+    sequenceNumber: i + 1,
+    teams: [
+      gridTeam('Tidewater Esports', 'TDW', side, won, lineup(TIDEWATER_HANDLES, mine), { firstVoidgrubs: grubs, firstDragon: drake, heraldTower: herald, laneSwap: swap }),
+      gridTeam('Cloud9', 'C9', side === 'blue' ? 'red' : 'blue', !won, lineup(C9_HANDLES, theirs)),
+    ],
+    draftActions: bans.map(([sequenceNumber, team, name]) => ({ sequenceNumber, type: 'ban', drafter: { id: team }, draftable: { name } })),
+  };
+}
+
+/** GRID Series State–shaped Bo5 (GraphQL envelope, draftActions for bans). Synthetic. */
 export const SAMPLE_GRID_JSON = JSON.stringify(
   {
     data: {
       seriesState: {
-        id: 'synthetic-ive-c9-bo3',
-        note: 'Synthetic sample shaped like GRID Series State. Fictional team and handles.',
-        games: [
-          {
-            id: 'g1',
-            sequenceNumber: 1,
-            teams: [
-              gridTeam('Ironvale Esports', 'IVE', 'blue', true, [['Crag', 'top', "K'Sante"], ['Fenwick', 'jungle', 'Xin Zhao'], ['Lumen', 'mid', 'Taliyah'], ['Quiver', 'bottom', "Kai'Sa"], ['Bastille', 'support', 'Nautilus']], { firstVoidgrubs: true, firstDragon: false, heraldTower: true, laneSwap: false }),
-              gridTeam('Cloud9', 'C9', 'red', false, [['C9 Top', 'top', 'Aatrox'], ['C9 Jungle', 'jungle', 'Sejuani'], ['C9 Mid', 'mid', 'Orianna'], ['C9 Bot', 'bottom', 'Varus'], ['C9 Support', 'support', 'Rakan']]),
-            ],
-            draftActions: [
-              ['ive', 'Corki'], ['c9', 'Kalista'], ['ive', 'Ambessa'], ['c9', 'Rumble'], ['ive', 'Vi'], ['c9', 'Azir'],
-            ].map(([team, name], i) => ({ sequenceNumber: i + 1, type: 'ban', drafter: { id: team }, draftable: { name } })),
-          },
-          {
-            id: 'g2',
-            sequenceNumber: 2,
-            teams: [
-              gridTeam('Cloud9', 'C9', 'blue', true, [['C9 Top', 'top', 'Ambessa'], ['C9 Jungle', 'jungle', 'Vi'], ['C9 Mid', 'mid', 'Azir'], ['C9 Bot', 'bottom', 'Jinx'], ['C9 Support', 'support', 'Rell']]),
-              gridTeam('Ironvale Esports', 'IVE', 'red', false, [['Crag', 'top', 'Rumble'], ['Fenwick', 'jungle', 'Skarner'], ['Lumen', 'mid', 'Hwei'], ['Quiver', 'bottom', 'Kalista'], ['Bastille', 'support', 'Alistar']], { firstVoidgrubs: true, firstDragon: true, heraldTower: false, laneSwap: true }),
-            ],
-            draftActions: [
-              ['c9', 'Taliyah'], ['ive', 'Orianna'], ['c9', 'Xin Zhao'], ['ive', 'Sejuani'], ['c9', 'Nautilus'], ['ive', 'Ashe'],
-            ].map(([team, name], i) => ({ sequenceNumber: i + 1, type: 'ban', drafter: { id: team }, draftable: { name } })),
-          },
-        ],
+        id: 'synthetic-tdw-c9-bo5',
+        format: 'best-of-5',
+        fearless: true,
+        synthetic: true,
+        note: 'Synthetic sample shaped like GRID Series State. Fictional team and handles. Not official match data.',
+        games: BO5.map(bo5Game),
       },
     },
   },

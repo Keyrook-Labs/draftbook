@@ -567,27 +567,28 @@ describe('GRID JSON & Pro CSV scouting importer', () => {
     expect(p.bans.blue.some((b) => b.champ === 'jinx')).toBe(false); // Jinx is only ever banned 4th
     expect(p.macro).toMatchObject({ grubsPrio: 83, firstDrakePrio: 33, heraldToTower: 67, laneSwap: 25 });
     expect(p.macro.notes[0]).toBe('Imported 12 games (8–4) from Pro CSV');
-    expect(p.source).toEqual({ kind: 'pro-csv', games: 12, label: 'Pro CSV · 12 games' });
+    expect(p.source).toEqual({ kind: 'pro-csv', games: 12, label: 'synthetic Pro CSV · 12 games' });
     expect(importMatchData(SAMPLE_PRO_CSV)).toEqual(r); // deterministic
   });
 
   it('parses GRID-style series JSON, auto-scouting the non-Cloud9 team and reading bans from draftActions', () => {
     const r = importMatchData(SAMPLE_GRID_JSON);
     expect(r.format).toBe('grid-json');
-    expect([r.profile.name, r.profile.tag, r.games.length, r.wins, r.losses]).toEqual(['Ironvale Esports', 'IVE', 2, 1, 1]);
-    expect(r.games.map((g) => g.side)).toEqual(['blue', 'red']);
-    expect(r.games[0].bans).toEqual(['corki', 'ambessa', 'vi']);
-    expect(r.profile.roster[0].pool.map((e) => e.champ)).toEqual(['ksante', 'rumble']);
-    expect(r.profile.bans.red.map((b) => b.champ)).toEqual(['ashe', 'orianna', 'sejuani']);
-    expect(r.profile.macro.laneSwap).toBe(50);
+    expect([r.profile.name, r.profile.tag, r.games.length, r.wins, r.losses]).toEqual(['Tidewater Esports', 'TDW', 5, 3, 2]);
+    expect(r.games.map((g) => g.side)).toEqual(['blue', 'red', 'blue', 'red', 'blue']);
+    expect(r.games[0].bans).toEqual(['skarner', 'rumble', 'kalista', 'nautilus', 'ambessa']);
+    expect(r.profile.roster[0].pool.map((e) => e.champ)).toEqual(['jayce', 'ornn', 'camille', 'gragas', 'sion']);
+    expect(r.profile.bans.blue.map((b) => [b.champ, b.rate])).toEqual([['rumble', 100], ['kalista', 67], ['skarner', 67], ['aurora', 33]]);
+    expect(r.profile.bans.red.map((b) => [b.champ, b.rate])).toEqual([['kalista', 100], ['rumble', 100], ['galio', 50], ['hwei', 50]]);
+    expect(r.profile.macro).toMatchObject({ grubsPrio: 20, firstDrakePrio: 80, heraldToTower: 40, laneSwap: 20 });
     const c9 = importMatchData(SAMPLE_GRID_JSON, { scout: 'C9' });
     expect(c9.profile.name).toBe('Cloud9');
-    expect(c9.profile.roster.find((x) => x.role === 'MID')!.pool.map((e) => e.champ)).toEqual(['azir', 'orianna']);
+    expect(c9.profile.roster.find((x) => x.role === 'MID')!.pool.map((e) => e.champ)).toEqual(['azir', 'ahri', 'taliyah', 'aurora', 'galio']);
     // Roles are inferred when the feed omits them
     const raw = JSON.parse(SAMPLE_GRID_JSON);
     for (const g of raw.data.seriesState.games) for (const t of g.teams) for (const pl of t.players) delete pl.role;
     const inferred = importMatchData(JSON.stringify(raw));
-    expect(inferred.profile.roster.find((x) => x.role === 'SUP')!.pool.map((e) => e.champ)).toEqual(['nautilus', 'alistar']);
+    expect(inferred.profile.roster.find((x) => x.role === 'SUP')!.pool.map((e) => e.champ)).toEqual(['rakan', 'thresh', 'braum', 'karma', 'nami']);
   });
 
   it('resolves champion names, ids and aliases', () => {
@@ -638,6 +639,90 @@ describe('GRID JSON & Pro CSV scouting importer', () => {
     const bot = poolStatus(s, 'away').find((r) => r.role === 'BOT')!;
     expect(bot.entries.filter((e) => e.state === 'locked').map((e) => e.champ).sort()).toEqual(['kaisa', 'varus', 'xayah']);
     expect(recommend(s, 3)).toHaveLength(3);
+  });
+});
+
+// ── 8b. One-click match logs → live recomputation ─────────────────────────
+
+describe('one-click match logs', () => {
+  const logs = { csv: SAMPLE_PRO_CSV, bo5: SAMPLE_GRID_JSON };
+  const load = (series: Series, text: string) => applyScoutProfile(series, importMatchData(text).profile);
+  const apex = buildPreset('c9-vs-apx-bo5');
+
+  it('parse cleanly into two different opponents, each marked synthetic', () => {
+    const [csv, bo5] = [importMatchData(logs.csv), importMatchData(logs.bo5)];
+    expect([csv.warnings, bo5.warnings]).toEqual([[], []]);
+    expect([csv.profile.source, bo5.profile.source]).toEqual([
+      { kind: 'pro-csv', games: 12, label: 'synthetic Pro CSV · 12 games' },
+      { kind: 'grid-json', games: 5, label: 'synthetic GRID JSON · 5 games' },
+    ]);
+    const shape = (p: TeamProfile) => [p.name, p.tag, p.roster.map((x) => x.handle), p.roster.map((x) => x.pool[0].champ), p.bans, p.macro.firstDrakePrio];
+    shape(csv.profile).forEach((part, i) => expect(part).not.toEqual(shape(bo5.profile)[i]));
+  });
+
+  it('ships a Bo5 that is legal under Hard Fearless: no repeat picks and no ban of a locked champion', () => {
+    const games = JSON.parse(SAMPLE_GRID_JSON).data.seriesState.games as { teams: { players: { character: { name: string } }[] }[]; draftActions: { draftable: { name: string } }[] }[];
+    const locked = new Set<string>();
+    expect(games).toHaveLength(5);
+    for (const g of games) {
+      const picks = g.teams.flatMap((t) => t.players.map((p) => resolveChampion(p.character.name)!));
+      const bans = g.draftActions.map((a) => resolveChampion(a.draftable.name)!);
+      expect([picks.length, bans.length]).toEqual([10, 10]);
+      expect(new Set([...picks, ...bans]).size).toBe(20);
+      expect([...picks, ...bans].filter((id) => !id || locked.has(id))).toEqual([]);
+      picks.forEach((id) => locked.add(id));
+    }
+    expect(locked.size).toBe(50);
+  });
+
+  it('tiers a single Fearless series by pick order, and counts games once a champion repeats', () => {
+    const bot = (text: string) => importMatchData(text).profile.roster.find((x) => x.role === 'BOT')!.pool.map((e) => `${e.champ}:${e.tier}`);
+    expect(bot(SAMPLE_GRID_JSON)).toEqual(['kaisa:Signature', 'jhin:Signature', 'varus:Comfort', 'aphelios:Comfort', 'lucian:Pocket']);
+    const repeat = JSON.parse(SAMPLE_GRID_JSON);
+    const games = repeat.data.seriesState.games;
+    games.push({ ...games[1], id: 'g6' });
+    const r = importMatchData(JSON.stringify(repeat));
+    expect(r.profile.roster.find((x) => x.role === 'BOT')!.pool[0]).toMatchObject({ champ: 'jhin', tier: 'Signature', games: 2 });
+    expect(r.profile.macro.notes.join()).not.toMatch(/pick order/);
+    expect(importMatchData(SAMPLE_GRID_JSON).profile.macro.notes).toContain('Fearless series: tiers follow pick order (G1–G2 signature)');
+    // One game cannot show a priority order
+    const opener = JSON.parse(SAMPLE_GRID_JSON);
+    opener.data.seriesState.games.length = 1;
+    expect(importMatchData(JSON.stringify(opener)).profile.roster.every((x) => x.pool.every((e) => e.tier === 'Pocket'))).toBe(true);
+    // Game order comes from sequenceNumber, not from where a game sits in the file
+    const shuffled = JSON.parse(SAMPLE_GRID_JSON);
+    shuffled.data.seriesState.games.reverse();
+    expect(importMatchData(JSON.stringify(shuffled)).profile).toEqual(importMatchData(SAMPLE_GRID_JSON).profile);
+  });
+
+  it.each(Object.entries(logs))('%s recomputes pools, pinch bans and the Draft Coach the same way every time', (_, text) => {
+    const next = load(apex, text);
+    expect(next.games).toEqual(apex.games);
+    expect(poolStatus(next, 'away').map((p) => p.player)).not.toEqual(poolStatus(apex, 'away').map((p) => p.player));
+    expect(pinchBanTargets(next, 'away')).not.toEqual(pinchBanTargets(apex, 'away'));
+    expect(analyzePoolSurvival(next, next.away).alert).not.toBe(analyzePoolSurvival(apex, apex.away).alert);
+    expect(recommend(next, 71)).not.toEqual(recommend(apex, 71));
+    expect(recommend(load(apex, text), 71)).toEqual(recommend(next, 71));
+    expect(fromJSON(toJSON(next))).toEqual(next);
+    expect(opened(codeOf(buildShareLink(next, APEX_ID, HERE).url)).series).toEqual(next);
+  });
+
+  it('give the Draft Coach different bans, each explained by the imported players', () => {
+    const sandbox = buildPreset('sandbox-bo5'); // Cloud9 bans first
+    const calls = Object.values(logs).map((text) => recommend(load(sandbox, text), 5));
+    expect(calls[0].map((c) => c.champ)).not.toEqual(calls[1].map((c) => c.champ));
+    const denies = calls.map((list) => list.flatMap((c) => c.reasons.map((r) => r.label)).filter((l) => l.startsWith('Denies ')));
+    expect(denies[0].length).toBeGreaterThan(0);
+    expect(denies[1].length).toBeGreaterThan(0);
+    for (const l of denies[0]) expect(l).toMatch(/^Denies (Crag|Fenwick|Lumen|Quiver|Bastille) /);
+    for (const l of denies[1]) expect(l).toMatch(/^Denies (Brine|Skua|Marrow|Kelpie|Fathom) /);
+    for (const list of calls) for (const c of list) expect(Math.round(c.reasons.reduce((n, r) => n + r.value, 0) * 10) / 10).toBe(c.score);
+  });
+
+  it('call the pinch ban on the Bo5 opponent live on the Apex board', () => {
+    const next = load(apex, SAMPLE_GRID_JSON);
+    expect(analyzePoolSurvival(next, next.away).alert).toBe('PINCH RISK · Kelpie (TDW BOT) is down to 2 sig/comfort picks for G4: pinch-ban Jhin, leaving only Aphelios.');
+    expect(pinchBanTargets(next, 'away', 1)[0]).toMatchObject({ champ: 'jhin' });
   });
 });
 
@@ -780,8 +865,8 @@ describe('discord series brief', () => {
         '2. JGL (Wraithe) · 3 left: Skarner, Lee Sin, Nidalee',
         '**Damage split (AD / AP / True)**',
         'C9 46% / 54% / 0% · APX 50% / 50% / 0%',
-        '**Power-spike window**',
-        'C9 Late (26m+) +1 · APX Early (0–14m) +3',
+        '**Power-spike window (game state)**',
+        'C9 Late (≈26m+) +1 · APX Early (≈0–14m) +3',
         '-# Synthetic scrim data · not official Riot or GRID stats',
       ].join('\n'),
     );
@@ -805,8 +890,8 @@ describe('discord series brief', () => {
         '2. BOT (Kairo) · 5 left: Kalista, Xayah, Ezreal, Aphelios, Zeri',
         '**Damage split (AD / AP / True)**',
         'C9 45% / 55% / 0% · APX 50% / 50% / 0%',
-        '**Power-spike window**',
-        'C9 Late (26m+) +5 · APX Early (0–14m) +6',
+        '**Power-spike window (game state)**',
+        'C9 Late (≈26m+) +5 · APX Early (≈0–14m) +6',
         '-# Synthetic scrim data · not official Riot or GRID stats',
       ].join('\n'),
     );
@@ -843,7 +928,7 @@ describe('discord series brief', () => {
     const text = formatDiscordBrief(rude);
     expect(text).not.toMatch(/@(here|everyone|@)/);
     expect(text.length).toBeLessThan(DISCORD_LIMIT);
-    expect(formatDiscordBrief(applyScoutProfile(apex, importMatchData(SAMPLE_PRO_CSV).profile))).toContain('pools from imported Pro CSV · 12 games');
+    expect(formatDiscordBrief(applyScoutProfile(apex, importMatchData(SAMPLE_PRO_CSV).profile))).toContain('pools from imported synthetic Pro CSV · 12 games');
     for (const p of PRESETS) expect(formatDiscordBrief(autoFill(p.build())).length).toBeLessThan(DISCORD_LIMIT);
   });
 
@@ -1388,7 +1473,7 @@ describe('shareable series permalink (?s=)', () => {
     const { url } = buildShareLink(s, APEX_ID, HERE);
     const back = opened(codeOf(url)).series;
     expect(back).toEqual(s);
-    expect(back.away.source).toEqual({ kind: 'pro-csv', games: 12, label: 'Pro CSV · 12 games' });
+    expect(back.away.source).toEqual({ kind: 'pro-csv', games: 12, label: 'synthetic Pro CSV · 12 games' });
     expect(poolStatus(back, 'away')).toEqual(poolStatus(s, 'away'));
     expect(url.length).toBeLessThan(SHARE_URL_BUDGET);
   });
@@ -2635,8 +2720,8 @@ describe('Season 2026 objective clock', () => {
   });
 
   it('keeps retired 2025 objective names and timings out of the app, its presets and its docs', () => {
-    // Patch 26.1 removed an epic monster and put Baron at 20:00; grubs spawn at 8:00 and Herald at 15:00.
-    const RETIRED = /atakhan|\b5:45\b|\b6:00\b|\b6m\s*grubs|grubs\s*\(?6\s*(m\b|-?min)|6-min|25-min|\b25:00\b|\b16:00\b/i;
+    // Patch 26.1 removed an epic monster, put Baron at 20:00 and made turret plates permanent; grubs spawn at 8:00 and Herald at 15:00.
+    const RETIRED = /atakhan|\b5:45\b|\b6:00\b|\b6m\s*grubs|grubs\s*\(?6\s*(m\b|-?min)|6-min|25-min|\b25:00\b|\b16:00\b|\b14:00\b/i;
     const root = fileURLToPath(new URL('../../', import.meta.url));
     const sources = (readdirSync(`${root}src`, { recursive: true }) as string[])
       .filter((f) => /\.(ts|tsx|css)$/.test(f) && !f.endsWith('.test.ts'))

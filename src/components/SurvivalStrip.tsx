@@ -1,5 +1,5 @@
 import { Check, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { sideOfTeam } from '../engine/draft';
 import type { PoolSurvival, RoleSurvival, SurvivalStatus } from '../engine/poolSurvival';
@@ -9,8 +9,8 @@ import { RoleCrest } from './Glyphs';
 /** Prefixed so they never collide with desk classes such as `.watch` and `.pinch`. */
 export const STATUS_CLASS: Record<SurvivalStatus, string> = { SAFE: 'lv-safe', WATCH: 'lv-watch', 'PINCH RISK': 'lv-pinch', CRITICAL: 'lv-critical' };
 
-/** Both rosters' Signature + Comfort depth for the next game, as segmented metal gauges. */
-export function SurvivalStrip({ series, survival }: { series: Series; survival: PoolSurvival }) {
+/** Both rosters' Signature + Comfort depth for the next game, as segmented metal gauges. `action` sits under the title. */
+export function SurvivalStrip({ series, survival, action }: { series: Series; survival: PoolSurvival; action?: ReactNode }) {
   const g = series.games[series.active];
   const { guard, target, game } = survival;
   const scope = survival.horizon === 'final' ? 'still draftable' : 'left after this game';
@@ -21,8 +21,9 @@ export function SurvivalStrip({ series, survival }: { series: Series; survival: 
         <div className="surv-title" title={`Signature and Comfort champions ${scope}. Pocket picks are not counted. SAFE 4+, WATCH 3, PINCH RISK 2, CRITICAL 1 or none.`}>
           <span className="t">Pool survival</span>
           <span className="s">
-            <b>G{game}</b> · sig + comfort {survival.horizon === 'final' ? 'open' : 'unlocked'}
+            <b>G{game}</b> · sig + comfort
           </span>
+          {action}
         </div>
         <span />
         {ROLES.map((r) => (
