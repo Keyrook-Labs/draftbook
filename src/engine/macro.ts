@@ -169,6 +169,18 @@ export interface Radar {
   sideLane: number;
 }
 
+/**
+ * The Season 2026 (Patch 26.x) windows behind the radar, in axis order:
+ * Voidgrubs spawn once at 8:00, Rift Herald at 15:00 and Baron Nashor at 20:00.
+ * The desk shows `label` over `clock`, the stage sheet `row`, the report `name`.
+ */
+export const OBJECTIVES: readonly { axis: keyof Radar; label: string; clock: string; row: string; name: string }[] = [
+  { axis: 'grubs', label: 'Voidgrubs', clock: '8:00 · set 7:45', row: 'Grubs 8:00 · set 7:45', name: 'Voidgrubs (8:00, setup 7:45)' },
+  { axis: 'drake', label: '2-Drake', clock: 'Herald 15:00', row: '2-Drake · Herald 15:00', name: '2-Drake / Rift Herald (15:00)' },
+  { axis: 'siege', label: 'Baron siege', clock: '20:00+', row: 'Baron 20:00+', name: 'Baron Siege (20:00+)' },
+  { axis: 'sideLane', label: 'Side lane', clock: '1-3-1', row: 'Side 1-3-1', name: 'Side-lane 1-3-1' },
+];
+
 const GRUB_W: Record<Role, number> = { TOP: 1, JGL: 1.4, MID: 1, BOT: 0.5, SUP: 0.6 };
 const DRAKE_W: Record<Role, number> = { TOP: 0.4, JGL: 1.2, MID: 0.8, BOT: 1.2, SUP: 1 };
 
@@ -392,20 +404,19 @@ export function depletionAlerts(series: Series, gi = series.active): DepletionAl
         // Pool survival counts this as 0 left, so do not call a pocket pick comfort.
         const pockets = rp.entries.filter((e) => e.state === 'open').map((e) => champ(e.champ).name).join(', ');
         text = `${who}${mine} has no sig/comfort pick, only pocket ${pockets}`;
-      } else if (team === 'away') {
-        if (bansLeft) {
-          text = `${who} comfort pool down to ${rp.open} pick${rp.open === 1 ? '' : 's'} — pinch ban on ${side === 'red' ? 'B4/B5' : 'R4/R5'} forces off-meta`;
+      } else {
+        // A Pocket pick is not a comfort pick: count it apart when the pool holds both.
+        const pockets = rp.open - sigComfort;
+        const count = pockets ? `${sigComfort} sig/comfort (+${pockets} pocket)` : `${rp.open} pick${rp.open === 1 ? '' : 's'}`;
+        if (team === 'home') {
+          text = `${who}${mine} ${pockets ? `pool down to ${count}` : `comfort down to ${rp.open}`} — secure it early or flex-pick`;
+        } else if (bansLeft) {
+          text = `${who} ${pockets ? '' : 'comfort '}pool down to ${count} — pinch ban on ${side === 'red' ? 'B4/B5' : 'R4/R5'} forces off-meta`;
         } else {
-          const count =
-            sigComfort !== rp.open
-              ? `${sigComfort} sig/comfort (+${rp.open - sigComfort} pocket)`
-              : `${rp.open} pick${rp.open === 1 ? '' : 's'}`;
           text = nextGame
             ? `${who} pool down to ${count} — bans closed; prep ${nextGame} pinch ban`
             : `${who} pool down to ${count} — bans closed; steal on pick to force off-meta`;
         }
-      } else {
-        text = `${who} (${teamProfile(series, team).tag}) comfort down to ${rp.open} — secure it early or flex-pick`;
       }
       out.push({ team, side, role: rp.role, open: rp.open, severity: rp.open <= 1 || (!bansLeft && sigComfort <= 1) ? 'critical' : 'warn', text });
     }

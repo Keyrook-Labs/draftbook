@@ -71,7 +71,7 @@ export function SpikeChart({ blue, red, width = 236, height = 108, fluid = false
 const AXES: { key: keyof Radar; label: string }[] = [
   { key: 'grubs', label: 'GRUBS' },
   { key: 'drake', label: 'DRAKE' },
-  { key: 'siege', label: 'SIEGE' },
+  { key: 'siege', label: 'BARON' },
   { key: 'sideLane', label: '1-3-1' },
 ];
 

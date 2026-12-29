@@ -165,7 +165,7 @@ function Snapshots({ series, attrition, setPair, setView, onCompare, onSaveBranc
           <span className="t">Macro gameplan notes</span>
           <span className="label">On stage sheet</span>
         </div>
-        <textarea className="field" value={series.notes} onChange={(e) => onNotes(e.target.value)} placeholder="Level-1, grubs vs drake call, Atakhan setup, side-lane assignments…" aria-label="Gameplan notes" />
+        <textarea className="field" value={series.notes} onChange={(e) => onNotes(e.target.value)} placeholder="Level-1, 8:00 grubs vs drake, 20:00 Baron setup, side-lane assignments…" aria-label="Gameplan notes" />
       </div>
     </div>
   );

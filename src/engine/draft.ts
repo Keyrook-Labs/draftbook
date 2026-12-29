@@ -9,6 +9,7 @@ import {
   type GameDraft,
   type Role,
   type RoleMap,
+  type RolesBefore,
   type Series,
   type Side,
   type TeamKey,
@@ -277,18 +278,26 @@ export function laterUse(series: Pick<Series, 'mode' | 'games'>, gi: number, tea
   return null;
 }
 
-/** A command refused because its result would break Fearless. The desk shows it as a notice. */
-export class FearlessConflictError extends DraftError {
+/** A command refused to protect the series, with the reasons. The desk shows it as a notice. */
+export class RefusalError extends DraftError {
   readonly title: string;
   readonly lines: string[];
   readonly hint: string;
-  readonly conflicts: FearlessConflict[];
-  constructor(title: string, lines: string[], hint: string, conflicts: FearlessConflict[]) {
+  constructor(title: string, lines: string[], hint: string) {
     super(`${title}: ${lines.join('; ')}`);
-    this.name = 'FearlessConflictError';
+    this.name = 'RefusalError';
     this.title = title;
     this.lines = lines;
     this.hint = hint;
+  }
+}
+
+/** A command refused because its result would break Fearless. */
+export class FearlessConflictError extends RefusalError {
+  readonly conflicts: FearlessConflict[];
+  constructor(title: string, lines: string[], hint: string, conflicts: FearlessConflict[]) {
+    super(title, lines, hint);
+    this.name = 'FearlessConflictError';
     this.conflicts = conflicts;
   }
 }
@@ -373,16 +382,51 @@ export function placePick(map: RoleMap, champId: string): RoleMap {
   return seatPick(map, champId) ?? { ...map, [autoRole(map, champId)]: champId };
 }
 
-/** The role map with the latest pick `champId` taken back. `rest` are the side's earlier picks. */
-function unplacePick(map: RoleMap, rest: string[], champId: string): RoleMap {
-  // Teammates that moved over for this pick move back, but only when replaying
-  // the draft explains the board exactly, so roles the coach rearranged stay.
-  const before = rest.reduce(placePick, {} as RoleMap);
-  const replay = placePick(before, champId);
-  if (ROLES.every((r) => replay[r] === map[r])) return before;
-  const out = { ...map };
-  const r = roleOf(map, champId);
-  if (r) delete out[r];
+/** The roles the draft alone gives these picks, with no coach moves. */
+const autoLineup = (picks: string[]): RoleMap => picks.reduce(placePick, {} as RoleMap);
+
+const sameRoles = (a: RoleMap, b: RoleMap): boolean => ROLES.every((r) => a[r] === b[r]);
+
+/**
+ * The role map with the latest pick `champId` taken back. `rest` are the side's
+ * earlier picks and `before` the lineup the pick found. A teammate still where
+ * the pick left it goes back; one the coach has moved since stays put.
+ */
+function unplacePick(map: RoleMap, rest: string[], before: RoleMap, champId: string): RoleMap {
+  const after = placePick(before, champId);
+  const out: RoleMap = {};
+  for (const id of rest) {
+    const now = roleOf(map, id);
+    const role = now === roleOf(after, id) ? roleOf(before, id) : now;
+    if (!role || out[role]) {
+      // Both cannot be honoured, so the board stays as the coach has it.
+      const kept = { ...map };
+      const taken = roleOf(map, champId);
+      if (taken) delete kept[taken];
+      return kept;
+    }
+    out[role] = id;
+  }
+  return out;
+}
+
+/** `rolesBefore` as a spreadable field, left out entirely when nothing is recorded. */
+const rolesBeforeField = (kept: RolesBefore | undefined) => (kept && Object.keys(kept).length ? { rolesBefore: { ...kept } } : {});
+
+/**
+ * The recorded lineups of a loaded draft that still fit it. They only guide
+ * Undo, so one that does not fit is dropped rather than refusing the file.
+ */
+function fittingRolesBefore(actions: string[], raw: unknown): RolesBefore | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: RolesBefore = {};
+  for (const [key, map] of Object.entries(raw)) {
+    const i = Number(key);
+    const step = DRAFT_SEQUENCE[i];
+    if (!step || step.kind !== 'pick' || i >= actions.length || !validRoleMap(map)) continue;
+    const earlier = actions.slice(0, i).filter((_, k) => DRAFT_SEQUENCE[k].kind === 'pick' && DRAFT_SEQUENCE[k].side === step.side);
+    if (Object.values(map).sort().join() === earlier.sort().join()) out[i] = map;
+  }
   return out;
 }
 
@@ -393,6 +437,7 @@ function cloneGame(g: GameDraft): GameDraft {
     ...g,
     actions: [...g.actions],
     roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
+    ...rolesBeforeField(g.rolesBefore),
   };
 }
 
@@ -409,8 +454,12 @@ export function act(series: Series, champId: string): Series {
   if (!check.ok) throw new DraftError(check.reason ?? 'Illegal action');
   return withGame(series, series.active, (g) => {
     const step = DRAFT_SEQUENCE[g.actions.length];
+    if (step.kind === 'pick') {
+      const before = g.roles[step.side];
+      if (!sameRoles(before, autoLineup(gamePicks(g)[step.side]))) g.rolesBefore = { ...g.rolesBefore, [step.index]: before };
+      g.roles[step.side] = placePick(before, champId);
+    }
     g.actions.push(champId);
-    if (step.kind === 'pick') g.roles[step.side] = placePick(g.roles[step.side], champId);
     return g;
   });
 }
@@ -419,13 +468,17 @@ export function act(series: Series, champId: string): Series {
 export function undo(series: Series): Series {
   const g0 = activeGame(series);
   if (g0.actions.length === 0) return series;
-  return withGame(series, series.active, (g) => {
+  return withGame(series, series.active, ({ rolesBefore, ...g }) => {
     const idx = g.actions.length - 1;
     const step = DRAFT_SEQUENCE[idx];
     const id = g.actions.pop() as string;
-    if (step.kind === 'pick') g.roles[step.side] = unplacePick(g.roles[step.side], gamePicks(g)[step.side], id);
+    const { [idx]: recorded, ...earlier } = rolesBefore ?? {};
+    if (step.kind === 'pick') {
+      const rest = gamePicks(g)[step.side];
+      g.roles[step.side] = unplacePick(g.roles[step.side], rest, recorded ?? autoLineup(rest), id);
+    }
     g.winner = null;
-    return g;
+    return { ...g, ...rolesBeforeField(earlier) };
   });
 }
 
@@ -470,9 +523,23 @@ export function setFormat(series: Series, format: 3 | 5): Series {
       games.push(emptyGame(games.length + 1, other(prev.blueTeam)));
     }
   } else {
+    // A Bo3 has no Game 4 or 5, so switching must never take a draft or a result with it.
+    const used = games.slice(3).filter((g) => g.actions.length > 0 || g.winner);
+    if (used.length) {
+      const hint = `Still on Bo5, nothing was removed. To switch, undo (Z) ${gameList(used.map((g) => g.n))} back to empty.`;
+      throw new RefusalError('Cannot switch to Bo3', used.map((g) => describeGame(series, g)), hint);
+    }
     games = games.slice(0, 3);
   }
   return { ...series, format, games, active: Math.min(series.active, format - 1) };
+}
+
+/** "G4 has 10 bans, 10 picks, ICL win": what a game holds. */
+function describeGame(series: Series, g: GameDraft): string {
+  const bans = g.actions.filter((_, i) => DRAFT_SEQUENCE[i].kind === 'ban').length;
+  const count = (n: number, noun: string) => (n ? [`${n} ${noun}${n === 1 ? '' : 's'}`] : []);
+  const result = g.winner ? [`${teamProfile(series, g.winner).tag} win`] : [];
+  return `G${g.n} has ${[...count(bans, 'ban'), ...count(g.actions.length - bans, 'pick'), ...result].join(', ')}`;
 }
 
 export function setActive(series: Series, gi: number): Series {
@@ -511,6 +578,7 @@ export function saveBranch(series: Series, label: string): Series {
     blueTeam: g.blueTeam,
     actions: [...g.actions],
     roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
+    ...rolesBeforeField(g.rolesBefore),
   };
   return { ...series, branches: [...series.branches, branch] };
 }
@@ -526,11 +594,12 @@ export function loadBranch(series: Series, id: string): Series {
   const gi = series.games.findIndex((g) => g.n === b.game);
   if (gi < 0) throw new DraftError(`Branch targets Game ${b.game}, which is not in this series`);
   const s = withGame(series, gi, (g) => ({
-    ...g,
+    n: g.n,
     blueTeam: b.blueTeam,
     actions: [...b.actions],
     roles: { blue: { ...b.roles.blue }, red: { ...b.roles.red } },
     winner: null,
+    ...rolesBeforeField(fittingRolesBefore(b.actions, b.rolesBefore)),
   }));
   const next = { ...s, active: gi };
   const title = `Cannot load “${b.label}” into G${b.game}`;
@@ -590,7 +659,7 @@ export function createSeries(init: SeriesInit): Series {
 /** Replay a list of actions into game `gi` through the rules engine. */
 export function playGame(series: Series, gi: number, actions: string[], winner: TeamKey | null = null): Series {
   let s = setActive(series, gi);
-  s = withGame(s, gi, (g) => ({ ...g, actions: [], roles: { blue: {}, red: {} }, winner: null }));
+  s = withGame(s, gi, (g) => emptyGame(g.n, g.blueTeam));
   for (const a of actions) s = act(s, a);
   if (winner) s = setWinner(s, gi, winner);
   return s;
@@ -653,6 +722,7 @@ export function fromJSON(text: string): Series {
       ...x,
       roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
       winner: g.winner === 'home' || g.winner === 'away' ? g.winner : null,
+      ...rolesBeforeField(fittingRolesBefore(g.actions, g.rolesBefore)),
     }));
   });
   s.branches.forEach((b) => {

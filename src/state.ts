@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildPreset, demoMidSeries, PRESETS } from './data/presets';
-import { FearlessConflictError, fromJSON, toJSON } from './engine/draft';
+import { RefusalError, fromJSON, toJSON } from './engine/draft';
 import { lockTrail, revertSimulation, sameDrafts, simRange, simulateRemainingSeries, type SeriesSim } from './engine/seriesSim';
 import { decodeShare, shareCodeFrom } from './engine/shareLink';
 import type { Series } from './engine/types';
@@ -76,8 +76,8 @@ export function useSeries() {
   const [shared, setShared] = useState(init.shared);
   const [linkError, setLinkError] = useState(init.linkError);
   const [toast, setToast] = useState<Toast | null>(null);
-  /** A refused mode switch or branch load. */
-  const [conflict, setConflict] = useState<FearlessConflictError | null>(null);
+  /** A refused mode switch, format switch or branch load. */
+  const [conflict, setConflict] = useState<RefusalError | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const persist = !init.demo && !shared;
   /** The coach's own series: what is saved, shared and exported, simulation or not. */
@@ -127,8 +127,8 @@ export function useSeries() {
         if (ok) flash(ok);
         return true;
       } catch (e) {
-        if (e instanceof FearlessConflictError) {
-          // A conflict with simulated drafts is not worth explaining: nothing can change them anyway.
+        if (e instanceof RefusalError) {
+          // A refusal over simulated drafts is not worth explaining: nothing can change them anyway.
           if (simRef.current) readOnly();
           else {
             // The notice replaces whatever else is floating over the desk.

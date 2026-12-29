@@ -24,4 +24,11 @@ describe('stage sheet: Silver Scrapes Game 5', () => {
       expect(text).toContain(line);
     }
   });
+
+  it('calls the Season 2026 objective windows for both comps', () => {
+    const { text } = printed('c9-vs-apx-bo5');
+    for (const row of ['Grubs 8:00 · set 7:45', '2-Drake · Herald 15:00', 'Baron 20:00+', 'Side 1-3-1', 'sets 8:00 grubs at 7:45', 'Baron setup at 20:00']) {
+      expect(text).toContain(row);
+    }
+  });
 });

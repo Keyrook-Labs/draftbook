@@ -3,7 +3,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { FlexAlert } from '../engine/flex';
-import type { CohesionItem, DepletionAlert, DraftEval, Recommendation, RolePool, SeriesAttrition } from '../engine/macro';
+import { OBJECTIVES, type CohesionItem, type DepletionAlert, type DraftEval, type Reason, type Recommendation, type RolePool, type SeriesAttrition } from '../engine/macro';
 import type { PoolSurvival } from '../engine/poolSurvival';
 import type { SeriesSim } from '../engine/seriesSim';
 import type { Series, TeamKey } from '../engine/types';
@@ -40,6 +40,12 @@ interface Props {
 }
 
 const fmt = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+
+const Signed = ({ r }: { r: Reason }) => (
+  <>
+    <b className={r.value >= 0 ? 'pos' : 'neg'}>{fmt(r.value)}</b> {r.label}
+  </>
+);
 
 export function Workbench(p: Props) {
   const { series } = p;
@@ -143,35 +149,38 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
         <div className="recs">
           {recs.map((r, i) => {
             const c = champ(r.champ);
+            // The #1 call shows its whole sum. The alternates show their leading reason.
+            const lead = i === 0;
+            // Flex concealment leads, so it is read first and truncation never hides it.
+            const reasons = [...r.reasons.filter((x) => x.flex), ...r.reasons.filter((x) => !x.flex)];
             return (
               <button
                 key={r.champ}
-                className="rec"
+                className={lead ? 'rec lead' : 'rec alt'}
                 onClick={() => onLock(r.champ)}
                 title={[`Press ${i + 1} to lock`, ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`)].join('\n')}
                 aria-keyshortcuts={String(i + 1)}
               >
                 <kbd className="rk">{i + 1}</kbd>
-                <Emblem id={r.champ} size={28} />
-                <span style={{ minWidth: 0 }}>
-                  <span className="nm">
-                    {c.name}
-                    <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
-                  </span>
-                  <span className="why" style={{ display: 'block' }}>
-                    {/* Flex concealment leads, so truncation never hides it. */}
-                    {[...r.reasons.filter((x) => x.flex), ...r.reasons.filter((x) => !x.flex)].slice(0, 3).map((x, k) => (
+                <Emblem id={r.champ} size={lead ? 26 : 18} />
+                <span className="nm">
+                  {c.name}
+                  <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
+                </span>
+                {!lead && <span className={reasons[0]?.flex ? 'why flexwhy' : 'why'}>{reasons[0] && <Signed r={reasons[0]} />}</span>}
+                <span className="sc">
+                  {r.score.toFixed(1)}
+                  {lead && <small>{r.kind.toUpperCase()}</small>}
+                </span>
+                {lead && (
+                  <span className="breakdown">
+                    {reasons.map((x, k) => (
                       <span key={k} className={x.flex ? 'flexwhy' : undefined}>
-                        {k > 0 && ' · '}
-                        <b className={x.value >= 0 ? 'pos' : 'neg'}>{fmt(x.value)}</b> {x.label}
+                        <Signed r={x} />
                       </span>
                     ))}
                   </span>
-                </span>
-                <span className="sc">
-                  {r.score.toFixed(1)}
-                  <small>{r.kind.toUpperCase()}</small>
-                </span>
+                )}
               </button>
             );
           })}
@@ -215,23 +224,20 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
         <SpikeChart blue={ev.blue.curve} red={ev.red.curve} width={212} height={104} fluid />
         <div className="panel-h" style={{ marginTop: 6 }}>
           <span className="t">Objective priority</span>
+          <span className="label">Season 2026</span>
         </div>
         <div className="radar-wrap">
-          <RadarChart blue={ev.blue.radar} red={ev.red.radar} size={104} />
+          <RadarChart blue={ev.blue.radar} red={ev.red.radar} size={92} />
           <table className="rtable">
             <tbody>
-              {(
-                [
-                  ['grubs', 'Grubs 6m'],
-                  ['drake', '2-Drake'],
-                  ['siege', 'Baron siege'],
-                  ['sideLane', 'Side 1-3-1'],
-                ] as const
-              ).map(([k, label]) => (
-                <tr key={k}>
-                  <td>{label}</td>
-                  <td className="n c-blue">{ev.blue.radar[k]}</td>
-                  <td className="n c-red">{ev.red.radar[k]}</td>
+              {OBJECTIVES.map((o) => (
+                <tr key={o.axis} title={o.name}>
+                  <td>
+                    {o.label}
+                    <small>{o.clock}</small>
+                  </td>
+                  <td className="n c-blue">{ev.blue.radar[o.axis]}</td>
+                  <td className="n c-red">{ev.red.radar[o.axis]}</td>
                 </tr>
               ))}
             </tbody>

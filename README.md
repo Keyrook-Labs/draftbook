@@ -5,7 +5,7 @@
 **Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
-![Mid-draft desk: Game 3 at BP3. A Counter-draft strip reads APX flexing Maokai (TOP/JGL/SUP), Aurora (TOP/MID), delay blind lane counter until Phase 2, safe blind Tristana. Under it the coach's five calls carry 1 to 5 keycaps, led by Tristana with +5 Flex hides MID/BOT until Phase 2, beside the damage split, power-spike curve, objective radar and comp cohesion. Cloud9's Gragas and Apex's Maokai and Aurora carry flex pills](docs_dev/screenshot-board.png)
+![Mid-draft desk: Game 3 at BP3. A Counter-draft strip reads APX flexing Maokai (TOP/JGL/SUP), Aurora (TOP/MID), delay blind lane counter until Phase 2, safe blind Tristana. Under it the coach's five calls carry 1 to 5 keycaps, led by Tristana, whose card lists all six signed reasons behind its 34.0, beside the damage split, power-spike curve, Season 2026 objective radar and comp cohesion. Cloud9's Gragas and Apex's Maokai and Aurora carry flex pills](docs_dev/screenshot-board.png)
 
 ![Branches & Plan comparing two what-if drafts side by side: draft edge -4.5 against -3.3, Renekton and Syndra against Kindred and Viktor highlighted by role, damage split and power-spike shift, and the Game 4 Fearless fallout with Cloud9's Top pool down to one pick](docs_dev/screenshot-branches.png)
 
@@ -17,7 +17,7 @@ Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Sco
 
 | Scout · APX dossier | A4 landscape stage sheet |
 |---|---|
-| ![Scout tab: the Pool Survival strip for both teams above Apex Legion comfort pools, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable A4 stage sheet with Copy Link, Copy Discord Brief, Export Report (.md) and Print above it: lockouts for Games 1 to 5, the current draft, pinch bans, the pool survival table and ruled coach notes](docs_dev/screenshot-sheet.png) |
+| ![Scout tab: the Pool Survival strip for both teams above Apex Legion comfort pools, ban tendencies, macro DNA and ranked pinch-ban targets](docs_dev/screenshot-scout.png) | ![Printable A4 stage sheet with Copy Link, Copy Discord Brief, Export Report (.md) and Print above it: lockouts for Games 1 to 5, the current draft, the four Season 2026 objective windows, pinch bans, the pool survival table and ruled coach notes](docs_dev/screenshot-sheet.png) |
 
 Screenshots are 1280×800 captures of the production build. The board shot uses `?demo=mid` stepped back with `Z` to Cloud9's BP3, the sheet shot is `?demo=mid#/sheet`, the comparison shot is `?demo=mid` after one click on **Save Current + Compare Alternate**, and the cliff shot is `?demo=mid` on **Branches & Plan → Tier-1 Cliff**. The scout shot is the default Game 3 BP1 state. The Silver Scrapes shot is the Game 5 preset on the Scout tab. The refusal shot is Soft Fearless with Apex taking Orianna in Game 2, after a click on **HARD**.
 
@@ -39,6 +39,13 @@ player's comfort pool has shrunk, and the useful questions change:
 
 DRAFTBOOK answers those questions live during the draft.
 
+## New in v2.9
+
+- **Season 2026 macro clock.** The objective radar, stage sheet and coaching report call Voidgrubs at 8:00 (set up at 7:45), two Drakes going into the 15:00 Rift Herald, Baron from 20:00 and the 1-3-1 side lanes.
+- **Bo3 never cuts Games 4 and 5.** Switching a Bo5 to Bo3 is refused while Game 4 or 5 holds a ban, a pick or a result, with the games named. All five games stay as they were.
+- **Undo keeps your flex calls.** Move Gragas to Jungle, draft Lee Sin, press `Z`: Lee Sin comes off and Gragas stays in the jungle.
+- **The whole score on the #1 call.** The coach's top card lists every signed reason, wrapped, and they add up to the number beside it. #2–#5 show their leading reason.
+
 ## New in v2.8
 
 - **Counter-draft alert.** While an opponent pick can still go to two or more lanes, the Draft Coach shows a dashed `COUNTER-DRAFT` strip. On `?demo=mid` it reads `APX flexing Maokai (TOP/SUP), Aurora (TOP/MID), Ashe (BOT/SUP) · safe blind: Renekton (TOP)`. While you still have a pick, it names a champion you can lock that none of their picks counters: a **neutralizer** that counters one of the flex picks, or a **safe blind** they have no counter left for. Before Ban Phase 2 it also says to delay your blind lane counter. It clears once every lane can be read, or the game has a result.
@@ -47,7 +54,7 @@ DRAFTBOOK answers those questions live during the draft.
 
 ## What it does
 
-- **Tournament draft engine.** The exact 20-step pro order (`BB1 RB1 BB2 RB2 BB3 RB3 → BP1 RP1 RP2 BP2 BP3 RP3 → RB4 BB4 RB5 BB5 → RP4 BP4 BP5 RP5`), with undo, Blue/Red side swap, flex role swap (drag a pick onto another role, or click the ⇅ buttons), and Bo3/Bo5 game tabs. A pick that needs a lane held by a flex teammate moves that teammate over.
+- **Tournament draft engine.** The exact 20-step pro order (`BB1 RB1 BB2 RB2 BB3 RB3 → BP1 RP1 RP2 BP2 BP3 RP3 → RB4 BB4 RB5 BB5 → RP4 BP4 BP5 RP5`), with undo, Blue/Red side swap, flex role swap (drag a pick onto another role, or click the ⇅ buttons), and Bo3/Bo5 game tabs. A pick that needs a lane held by a flex teammate moves that teammate over, and undo puts it back where it was, including a lane you chose by hand. Switching to Bo3 is refused while Game 4 or 5 holds a draft or a result.
 - **Fearless modes.** Hard (both teams locked), Soft (own picks locked), and Standard. Locked champions carry a gold `LOCKED G1` / `LOCKED G2` badge and cannot be drafted. A switch that a drafted game would break is refused with the conflicting champions and games. So is redrafting an earlier game with a champion a later one uses (the tile reads `IN G3`).
 - **The coach's #1 is already highlighted.** Each new slot highlights the top recommendation and previews it in the side column (on a ban turn, in the ban slot), so `Enter` locks it. If you move the highlight, your choice stays until the board changes.
 - **Flex reads.** `FLEX · TOP/MID` marks a pick whose lane the other team cannot read yet. Champions with one listed role are never marked, and a role you drag a champion to outside its list is taken at your word.
@@ -55,11 +62,11 @@ DRAFTBOOK answers those questions live during the draft.
 - **Lock provenance.** Hovering or focusing a locked champion shows where the lock came from, e.g. `Locked · Game 1 · Blue Side (Cloud9) · Hard Fearless`, with the draft slot, role and player.
 - **Stage turn clock.** A 30-second pro turn clock sits under the draft timeline with Start, Pause and Reset. It is paused at `0:30` until you start it. While it runs, every new pick or ban restarts it at 30 seconds. Under 10 seconds it turns amber, and at zero it shows `TIME` in crimson.
 - **Copy Discord Brief.** The **Discord Brief** button (**Copy Discord Brief** on the stage sheet) copies a Markdown series brief for the staff Discord: Fearless mode and locked count (`X/71`), current game, both sides' picks and bans, the two thinnest opponent pools to pinch-ban, an AD / AP / True damage split and each side's power-spike window. It stays within one 2,000-character message and defuses `@` mentions from imported names.
-- **Fearless pool watch.** A per-role pip strip for both teams shows open, locked and used comfort picks plus the remaining Tier-1 count. An alert fires when a role is down to two picks, e.g. *"Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta"*.
-- **Draft coach.** Ranks the top five picks or bans for the slot on the clock. Every point is explained (`+14 Tier-1 meta pick`, `+18.7 Denies Kairo comfort (BOT)`, `+10 Fixes AP damage gap`, `+5 Flex hides TOP/MID until Phase 2`, `−6 Burns scarce G4 MID comfort`). Click a recommendation, or press `1`–`5`, to lock it in.
+- **Fearless pool watch.** A per-role pip strip for both teams shows open, locked and used comfort picks plus the remaining Tier-1 count. An alert fires when a role is down to two picks, with Pocket picks counted apart, e.g. *"Red Bot pool down to 1 sig/comfort (+1 pocket) — pinch ban on B4/B5 forces off-meta"*.
+- **Draft coach.** Ranks the top five picks or bans for the slot on the clock. Every point is explained (`+14 Tier-1 meta pick`, `+18.7 Denies Kairo comfort (BOT)`, `+10 Fixes AP damage gap`, `+5 Flex hides TOP/MID until Phase 2`, `−6 Burns scarce G4 MID comfort`). The #1 card shows all of them, and #2–#5 their leading one (hover for the rest). Click a recommendation, or press `1`–`5`, to lock it in.
 - **Step / Play out.** Two buttons in the series bar play the draft forward with Draftbook's own #1 recommendation: **Step** (or `N`) locks one slot, **Play out G3** finishes the active game in one click. Both run through the same rules engine as a manual lock, so Fearless is enforced at every slot, and `Z` undoes one action at a time.
 - **Counter-draft call.** While the opponent hides a lane, the coach says which of their picks you cannot read yet, when to commit your lane counter, and which champion to lock meanwhile.
-- **Comp evaluator.** Damage split with full-AD/full-AP flags, Early/Mid/Late power-spike curve, an objective radar (6-min Grubs, 2-Drake stack, Atakhan/Baron siege, side-lane 1-3-1), cohesion checks and a composite draft edge.
+- **Comp evaluator.** Damage split with full-AD/full-AP flags, Early/Mid/Late power-spike curve, an objective radar on the Season 2026 clock (Voidgrubs 8:00 with a 7:45 setup, 2-Drake into the 15:00 Rift Herald, Baron siege 20:00+, side-lane 1-3-1), cohesion checks and a composite draft edge.
 - **Scout dossier.** Opponent comfort pools by tier, Phase-1 ban tendencies by side, first-objective macro DNA, and pinch-ban targets that re-rank as Fearless narrows the pools.
 - **What-if branches.** Save up to four alternative drafts (for example "Pinch Bot" and "Dive Comp") and switch between them instantly. A load is checked against the rest of the series first.
 - **Side-by-side branch comparison.** Once two branches exist, Branches & Plan shows them as A and B: the draft-edge delta (`Blue −4.5 vs −3.3 → +1.2`), picks by role with differences highlighted, the AD / AP / True split, the power-spike window shift, and the Fearless fallout: which champions each line alone burns for later games, and which role pools drop under two comfort picks. With fewer than two branches, **Save Current + Compare Alternate** builds the pair in one click: the current draft played out with the coach's #1 picks, against the one plan you saved, or against a line where your side takes its next-best option at every remaining pick.
@@ -69,8 +76,8 @@ DRAFTBOOK answers those questions live during the draft.
 - **Share the board as a link.** `Copy Link` in the top bar puts a `?s=` URL on the clipboard. Whoever opens it gets the same series: Fearless mode, format, every game's picks, bans and roles, the active game, results, branches, imported scouting pools and the gameplan notes. The `Copy Link` on the stage sheet makes a `#/sheet?s=` URL that opens straight on the A4 page. A link stays under 2,000 characters, so it fits in one Discord message; the `?demo=mid` board on the live demo makes a 382-character link.
   - Every link is replayed through the Fearless rules. A damaged, edited or illegal one is refused with a notice that says why, and your own board is shown instead.
   - A board opened from a link is **not saved** over your own prep. Click **Save** in the header (twice if you already have a saved series) to keep it.
-- **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: cumulative lockouts for every game in the series, the current draft, damage and power spikes, pinch bans, opponent macro DNA, the pool survival table, and the gameplan above ruled lines. It also has **Copy Link**, **Copy Discord Brief** and **Export Report (.md)**.
-- **Coaching report.** **Export Report (.md)** downloads the whole series as one Markdown file for the staff (also in the `JSON` dialog).
+- **Stage sheet.** `#/sheet` renders an A4 landscape coach clipboard on light paper: cumulative lockouts for every game in the series, the current draft, damage and power spikes, each comp's score for the four objective windows, pinch bans, opponent macro DNA, the pool survival table, and the gameplan above ruled lines. It also has **Copy Link**, **Copy Discord Brief** and **Export Report (.md)**.
+- **Coaching report.** **Export Report (.md)** downloads the whole series as one Markdown file for the staff (also in the `JSON` dialog), including both comps' scores for the objective windows.
 - **Match-data importer.** The `JSON` button opens Import / Export. Its second tab, **Import Match Data (GRID JSON / Pro CSV)**, parses a compact Pro CSV (`game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win`) or GRID-style series JSON into an opponent scouting profile: Signature/Comfort/Pocket pools per player, Phase-1 ban rates by side, and first Voidgrubs / first drake / Herald-to-tower / lane-swap rates. **Load sample Pro CSV** fills in a 12-game synthetic log so the parse can be checked in one click; **Load as opponent scouting profile** swaps it into the active series without touching the draft. Malformed rows are rejected with a line number.
 - **Tactical callout.** Hovering or focusing an open champion shows a floating card: archetype and Early/Mid/Late spikes, the lanes it would hide (**Flex bluff**, Pick Phase 1), synergy with your current picks, matchups into drafted enemies (`+ Punishes Smolder weak early lane`, `− Blind risk: Karma & Nami still open`), and the Fearless cost for the rest of the series (`Leaves 5 Support Engage picks for G4–G5`, `Denies Halberd's last Signature SUP for the series`). The card is fixed-position and clamped to the viewport, so the layout never moves.
 - **Series attrition.** The Branches & Plan tab shows cumulative lockout across the series (`10 → 20 → 27 live → 37 → 47` in `?demo=mid`), each role's surviving pool for both teams, and the role that runs dry first (`APX SUP runs dry first: 2 pool picks left`).
@@ -130,15 +137,16 @@ src/
   engine/cliff.ts      Tier-1 meta cliff across the series, Hard against Soft Fearless
   engine/seriesSim.ts  Sim to G5: every unfinished game drafted with the coach's #1, and its one-step undo
   engine/hotkeys.ts    What 1–5, / and Shift+1–5 do, given focus and modifiers
-  engine/draft.test.ts Vitest engine suite (161 tests)
+  engine/draft.test.ts Vitest engine suite (175 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid, opening ?s= links
   components/          Side columns, series bar, champion pool, workbench, branch comparator, cliff matrix,
                        share and report buttons, the download helper, link and conflict notices,
                        charts, stage sheet
-  components/sheet.test.ts  Server render of the Game 5 stage sheet (1 test)
+  components/sheet.test.ts  Server render of the stage sheet (2 tests)
   components/export.test.ts Report download and both Export buttons (3 tests)
+  components/coach.test.ts  Server render of the Draft Coach cards (6 tests)
   styles/              Broadcast desk CSS + print sheet CSS
 ```
 
@@ -154,12 +162,12 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (165 tests)
+npm test             # vitest (186 tests)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v2.8, headless Chrome at 1280×800 covered the counter-draft strip and keycaps on `?demo=mid`; the `1`–`5` and `/` hotkeys, including while typing, with Import / Export open and with `Ctrl`, `⌘` or `Alt`; **Sim to G5** from `?demo=mid`, an empty board and the Game 5 preset, with each undo control; the Soft → Hard refusal; and **Export Report (.md)** from the stage sheet. A second pass stepped every game of all four presets to the end and found no page scroll and no counter-draft suggestion cut off. There were no console or HTTP errors. `npm audit --omit=dev` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v2.9, headless Chrome at 1280×800 covered the Season 2026 labels on the desk, stage sheet and exported report; the refused and allowed Bo5 → Bo3 switches; the Gragas → Jungle, Lee Sin, `Z` sequence; and every draft step of all four presets, checking that the #1 card shows each reason uncut with no page scroll and that the stage sheet stays on one page on screen and in print. There were no console or HTTP errors. `npm audit --omit=dev` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 

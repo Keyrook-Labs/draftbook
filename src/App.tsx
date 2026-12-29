@@ -376,7 +376,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         </div>
         <div className="seg" role="group" aria-label="Series format">
           {([3, 5] as const).map((f) => (
-            <button key={f} aria-pressed={series.format === f} onClick={() => run((s) => setFormat(s, f))}>
+            <button key={f} aria-pressed={series.format === f} onClick={() => run((s) => setFormat(s, f))} title={f === 3 ? 'Best of 3: only while Games 4 and 5 hold no draft or result' : 'Best of 5'}>
               BO{f}
             </button>
           ))}

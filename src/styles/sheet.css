@@ -83,9 +83,10 @@
 .sh-board tr.banrow span.open { min-width: 15mm; border-bottom: 1px solid #8A8478; font: 500 7px/1.6 'JetBrains Mono', monospace; color: #8A8478; text-decoration: none; }
 
 /* Damage and spikes */
-.sh-dmg th:first-child { width: 38%; padding-left: 0; }
+.sh-dmg th:first-child { width: 46%; padding-left: 0; white-space: nowrap; }
 .sh-dmg thead th { font-size: 8px; font-weight: 600; }
-.sh-dmg td { height: 4.4mm; font: 500 9.5px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sh-dmg th, .sh-dmg td { padding-top: 1px; padding-bottom: 1px; }
+.sh-dmg td { height: 3.6mm; font: 500 9.5px/1 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sh-dmg td.ahead { font-weight: 700; background: #EFE7D2; }
 .sh-dmg .mix { display: flex; height: 6px; border: 1px solid #15181E; }
 .sh-dmg .mix i { display: block; height: 100%; }

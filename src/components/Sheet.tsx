@@ -15,7 +15,7 @@ import {
   teamOnSide,
   teamProfile,
 } from '../engine/draft';
-import { damageProfile, evaluate, powerWindow, type GamePhase } from '../engine/macro';
+import { OBJECTIVES, damageProfile, evaluate, powerWindow, type GamePhase } from '../engine/macro';
 import { analyzePoolSurvival, sheetPinchBans, type PoolSurvival, type RoleSurvival } from '../engine/poolSurvival';
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from '../engine/types';
 import type { Toast } from '../state';
@@ -378,12 +378,14 @@ function DamageSpikes({ series }: { series: Series }) {
               <td key={i}>{w ? `${PHASE_NAME[w.phase]}${w.lead === null ? '' : ` +${w.lead}`}` : '—'}</td>
             ))}
           </tr>
-          <tr>
-            <th>Grubs / Drake</th>
-            {sides.map((s) => (
-              <td key={s.side}>{s.curve ? `${s.radar.grubs} / ${s.radar.drake}` : '—'}</td>
-            ))}
-          </tr>
+          {OBJECTIVES.map((o) => (
+            <tr key={o.axis}>
+              <th>{o.row}</th>
+              {sides.map((s) => (
+                <td key={s.side}>{s.curve ? s.radar[o.axis] : '—'}</td>
+              ))}
+            </tr>
+          ))}
         </tbody>
       </table>
       {needs.length > 0 && (

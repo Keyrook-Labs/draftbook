@@ -2,9 +2,10 @@
 
 Every number on the desk comes from the formulas below. They are implemented in
 `src/engine/`, are fully deterministic (same input, same output), and are covered
-by the Vitest suite (165 tests as of v2.8: 161 in `src/engine/draft.test.ts`,
-one server render of the stage sheet in `src/components/sheet.test.ts`, and three
-for the report download and its two buttons in `src/components/export.test.ts`).
+by the Vitest suite (186 tests as of v2.9: 175 in `src/engine/draft.test.ts`,
+two server renders of the stage sheet in `src/components/sheet.test.ts`, six of
+the Draft Coach cards in `src/components/coach.test.ts`, and three for the report
+download and its two buttons in `src/components/export.test.ts`).
 There is no LLM, no randomness and no network call.
 
 All champion metadata (`src/data/champions.ts`) and all team/player data
@@ -50,6 +51,12 @@ that uses it, and whether that use is a pick or a ban.
 Bans count. Soft lets a team ban its own earlier pick, because the opponent can
 still take it. Hard does not, so that ban alone blocks a switch to Hard.
 
+### Keeping drafted games (v2.9)
+
+A Bo3 has no Game 4 or 5, so `setFormat` refuses Bo5 → Bo3 while either holds a
+ban, a pick or a result. The notice names each one and what it holds, and nothing
+changes. Once both are undone back to empty, the switch goes through.
+
 ## 2. Pool depletion
 
 For each team and role, the player's scouted pool (Signature / Comfort / Pocket)
@@ -68,7 +75,8 @@ Tier-1 meta champions for that role that are not locked for the team.
 **Depletion alert:** raised for any role that the team has not filled yet in the
 current game when `open ≤ 2` (`critical` at `open ≤ 1`). A pool with nothing open
 is reported as empty. One with only Pocket picks open names them and says there is
-no Signature or Comfort pick.
+no Signature or Comfort pick. One with both counts the Pocket picks apart
+(`1 sig/comfort (+1 pocket)`).
 
 ## 3. Pinch-ban value
 
@@ -128,7 +136,9 @@ picks over if needed (§15), and must not be needed by a later game (§1).
 | Safe blind pick (no open counters) | +3 |
 
 Ties are broken alphabetically by champion id, so the ranking is stable. The
-desk lists the top five, and `1`–`5` lock them (§19).
+desk lists the top five, and `1`–`5` lock them (§19). The #1 card shows every
+reason behind its score; #2–#5 show the leading one and keep the rest in their
+hover text.
 
 ### Step and Play out
 
@@ -160,14 +170,26 @@ scores, each on a 0–100 scale.
 
 ### Objective win-condition radar
 
+The four axes follow the Season 2026 clock (`OBJECTIVES` in
+`src/engine/macro.ts`): Voidgrubs spawn once at 8:00, Rift Herald at 15:00 and
+Baron Nashor at 20:00, the last set by
+[Patch 26.1](https://www.leagueoflegends.com/en-us/news/game-updates/patch-26-1-notes/).
+
+| Window | What the axis scores |
+|---|---|
+| Voidgrubs (8:00, setup 7:45) | each champion's Voidgrubs / Herald priority and the early spike |
+| 2-Drake / Rift Herald (15:00) | the Dragon stack the comp can hold going into Herald |
+| Baron Siege (20:00+) | late spike and siege tags |
+| Side-lane 1-3-1 | mid spike and split tags |
+
 Role weights use the actual role assignment (after flex swaps).
 
 ```
-Grubs (6-min)  = 0.7 × weighted mean(grubs)  + 0.3 × early
+Voidgrubs      = 0.7 × weighted mean(grubs)  + 0.3 × early
                  weights TOP 1 · JGL 1.4 · MID 1 · BOT 0.5 · SUP 0.6
 2-Drake stack  = 0.7 × weighted mean(drake) + 0.3 × (early + mid) / 2
                  weights TOP 0.4 · JGL 1.2 · MID 0.8 · BOT 1.2 · SUP 1
-Atakhan/Baron  = 0.45 × late + 55 × min(1, (Poke + 0.75·Waveclear + 0.5·Frontline) / (4·fill))
+Baron siege    = 0.45 × late + 55 × min(1, (Poke + 0.75·Waveclear + 0.5·Frontline) / (4·fill))
 Side-lane 1-3-1= 0.3 × mid  + 70 × min(1, (Splitpush + 0.4·Waveclear + 0.3·Pick) / (2.4·fill))
 fill           = min(1, picks / 5)
 ```
@@ -459,8 +481,15 @@ is marked flex or resolved.
 
 **Seating.** A new pick takes its first open listed role. If there is none, flex
 teammates move along the shortest chain that keeps everyone on a listed role. It
-goes off-role only when no such lineup exists. Undo moves teammates back when
-replaying the draft explains the board exactly, so roles rearranged by hand stay.
+goes off-role only when no such lineup exists.
+
+**Undo.** Taking back a pick puts each teammate it moved back where that pick
+found it, including a role the coach had set by hand. A teammate the coach has
+moved since the pick stays where the coach put it. Replaying the draft rebuilds
+the lineup a pick found, except after a hand swap; only then does the game record
+it (`rolesBefore`), in saved series, JSON files and branches. Share links do not
+carry that record, so on a board opened from a link, undoing a pick made before
+sharing reseats flex teammates automatically.
 
 **Concealment.** In Pick Phase 1, a candidate that would still be ambiguous next
 to its team's picks adds `+5 Flex hides <roles> until Phase 2`. It means the side
@@ -477,6 +506,8 @@ of the composition tags.
 other characters than letters and numbers become `-`, and each is at most 40
 characters (`home` or `away` if nothing is left).
 
+- **Objective windows**: each team's radar score (§5) for the four Season 2026
+  windows, from the open game's picks so far.
 - **Series summary**: Fearless mode, score, and champions locked out of 71 going
   into the current game and once its picks lock (per team under Soft).
 - **Game by game**: Blue and Red bans, and picks by role with draft slot. Flex

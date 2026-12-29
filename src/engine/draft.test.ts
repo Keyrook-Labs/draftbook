@@ -8,6 +8,7 @@ import {
   DraftError,
   FearlessConflictError,
   MAX_BRANCHES,
+  RefusalError,
   act,
   actingTeam,
   activeGame,
@@ -38,6 +39,7 @@ import {
   undo,
 } from './draft';
 import {
+  OBJECTIVES,
   autoFill,
   autoStep,
   cohesion,
@@ -352,12 +354,13 @@ describe('scouting, pinch bans and recommendations', () => {
     for (const p of PRESETS) expect(() => fromJSON(toJSON(p.build()))).not.toThrow();
   });
 
-  it('raises a depletion alert when an opponent role is down to two comfort picks', () => {
+  it('raises a depletion alert when an opponent role is down to two picks, naming a Pocket apart', () => {
     const bot = poolStatus(apex, 'away').find((r) => r.role === 'BOT');
     expect(bot?.open).toBe(2); // only Aphelios + Zeri left
+    expect(bot?.entries.filter((e) => e.state === 'open').map((e) => `${e.champ} ${e.tier}`)).toEqual(['aphelios Comfort', 'zeri Pocket']);
     const alerts = depletionAlerts(apex);
     const a = alerts.find((x) => x.team === 'away' && x.role === 'BOT');
-    expect(a?.text).toBe('Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta');
+    expect(a?.text).toBe('Red Bot pool down to 1 sig/comfort (+1 pocket) — pinch ban on B4/B5 forces off-meta');
 
     // After all 10 bans are closed, never advise B4/B5 bans; reconcile sig/comfort vs pocket and prep G4
     const mid = midBoard();
@@ -814,7 +817,7 @@ describe('discord series brief', () => {
     expect(pinchWatch(apex)).toMatchObject({ horizon: 'live', game: 3 });
     // the thinnest pool is the one the desk is already alerting on
     expect(pinchWatch(apex).alerts[0]).toEqual({ role: 'BOT', player: 'Kairo', left: ['aphelios', 'zeri'] });
-    expect(depletionAlerts(apex)[0].text).toContain('Red Bot comfort pool down to 2');
+    expect(depletionAlerts(apex)[0].text).toContain('Red Bot pool down to 1 sig/comfort (+1 pocket)');
     expect(formatDiscordBrief(apex)).toContain('**Pinch-ban alerts · APX · G3 bans**\n1. BOT (Kairo) · 2 left: Aphelios, Zeri');
 
     const soft = formatDiscordBrief(setMode(apex, 'soft'));
@@ -1322,18 +1325,21 @@ describe('shareable series permalink (?s=)', () => {
     for (const bad of ['ab+/', 'a b', 'AAAAA', 'AB']) expect(() => fromBase64Url(bad)).toThrow(ShareError);
   });
 
+  // A link carries the gameplan notes as they were typed, and the preset's have changed since v2.6.
+  const pinned = { ...demo, notes: opened(DEMO_V1).series.notes };
+
   it('opens a v2.6 ?demo=mid link as the identical board, from a pinned v1 encoding', () => {
-    const link = buildShareLink(demo, APEX_ID, HERE);
+    const link = buildShareLink(pinned, APEX_ID, HERE);
     expect(link).toEqual({ url: `https://keyrook-labs.github.io/draftbook/?s=${DEMO_V1}`, notesTrimmed: false, droppedBranches: [] });
     expect(link.url.length).toBeLessThan(400);
     const back = opened(DEMO_V1);
     expect(back.preset).toBe(APEX_ID);
-    expect(back.series).toEqual(demo);
+    expect(back.series).toEqual(pinned);
     expect(activeGame(back.series).actions.slice(6)).toEqual(['alistar', 'renekton', 'aurora', 'leesin', 'syndra', 'jax', 'camille', 'aphelios', 'ashe', 'zeri', 'smolder']);
   });
 
   it('builds a stage sheet link and reads the code from either end of the URL', () => {
-    const { url } = buildShareLink(demo, APEX_ID, HERE, 'sheet');
+    const { url } = buildShareLink(pinned, APEX_ID, HERE, 'sheet');
     expect(url).toBe(`https://keyrook-labs.github.io/draftbook/#/sheet?s=${DEMO_V1}`);
     const u = new URL(url);
     expect(shareCodeFrom(u.search, u.hash)).toBe(DEMO_V1);
@@ -1347,7 +1353,7 @@ describe('shareable series permalink (?s=)', () => {
     for (const preset of PRESETS) {
       for (const mode of ['hard', 'soft', 'standard'] as const) {
         for (const format of [3, 5] as const) {
-          let s = setFormat(setMode(preset.build(), mode), format);
+          let s = inFormat(setMode(preset.build(), mode), format);
           const check = () => {
             const { url, notesTrimmed } = buildShareLink(s, preset.id, HERE);
             longest = Math.max(longest, url.length);
@@ -2036,6 +2042,7 @@ describe('Bo5 coaching report', () => {
     expect(headings(markdown)).toEqual([
       '# Draftbook coaching report: Cloud9 vs Ironclad',
       '## Series summary',
+      '## Objective windows · G5 (Season 2026 clock)',
       '## Game-by-game drafts',
       '### G1 · C9 Blue vs ICL Red · C9 win',
       '### G2 · ICL Blue vs C9 Red · ICL win',
@@ -2137,7 +2144,7 @@ function presetMatrix(): { name: string; series: Series }[] {
     const empty = createSeries({ id: loaded.id, title: loaded.title, format: loaded.format, home: loaded.home, away: loaded.away });
     return ([loaded, empty] as const).flatMap((base) =>
       ([3, 5] as const).flatMap((format) =>
-        MODES.map((mode) => ({ name: `${p.id} ${base === loaded ? 'loaded' : 'empty'} Bo${format} ${mode}`, series: setMode(setFormat(base, format), mode) })),
+        MODES.map((mode) => ({ name: `${p.id} ${base === loaded ? 'loaded' : 'empty'} Bo${format} ${mode}`, series: setMode(inFormat(base, format), mode) })),
       ),
     );
   });
@@ -2283,9 +2290,11 @@ describe('series attrition simulator (Sim to G5)', () => {
     for (const allowed of [setActive(sim, 2), { ...sim, notes: 'x' }, saveBranch(sim, 'plan'), setFormat(sim, 5), swapRoles(sim, 'blue', 'TOP', 'TOP')]) {
       expect(sameDrafts(sim, allowed)).toBe(true);
     }
-    for (const refusedEdit of [undo(sim), swapRoles(sim, 'blue', 'TOP', 'JGL'), setMode(sim, 'soft'), setFormat(sim, 3), setWinner(sim, 4, 'home')]) {
+    for (const refusedEdit of [undo(sim), swapRoles(sim, 'blue', 'TOP', 'JGL'), setMode(sim, 'soft'), setWinner(sim, 4, 'home')]) {
       expect(sameDrafts(sim, refusedEdit)).toBe(false);
     }
+    // The sim fills G4 and G5, so the engine itself refuses the Bo3 cut.
+    expect(() => setFormat(sim, 3)).toThrow(RefusalError);
   });
 
   it('survives random mid-series states: drafted out of order, roles swapped, sides flipped', () => {
@@ -2443,5 +2452,198 @@ describe('stage hotkeys', () => {
     expect(stageHotkey(digit(1, { repeat: true }))).toBeNull();
     for (const key of ['6', '7', '9', 'a', 'z', 'n', 'Enter', 'Escape', 'ArrowDown']) expect(stageHotkey({ key })).toBeNull();
     expect(stageHotkey({ key: 'End', code: 'Numpad1' })).toBeNull(); // NumLock off: navigation
+  });
+});
+
+// ── 25. Bo5 → Bo3 never erases Games 4 and 5 ───────────────────────────────
+
+/** `s` with every draft step of G4 and G5 undone, which is how a coach empties them. */
+function emptiedG4G5(s: Series): Series {
+  let out = s;
+  for (let gi = 3; gi < out.games.length; gi++) {
+    out = setActive(out, gi);
+    while (activeGame(out).actions.length) out = undo(out);
+  }
+  return setActive(out, s.active);
+}
+
+/** `s` as a Bo3 or Bo5. A Bo3 is only allowed once G4 and G5 hold nothing. */
+const inFormat = (s: Series, format: 3 | 5) => setFormat(format === 3 ? emptiedG4G5(s) : s, format);
+
+describe('switching Bo5 → Bo3', () => {
+  const silver = buildPreset('c9-vs-icl-bo5-g5');
+
+  /** The notice a refused switch raises. */
+  function refusal(s: Series): RefusalError {
+    try {
+      setFormat(s, 3);
+    } catch (e) {
+      expect(e).toBeInstanceOf(RefusalError);
+      return e as RefusalError;
+    }
+    throw new Error('Bo3 was allowed');
+  }
+
+  it('is refused on Silver Scrapes, naming what G4 and G5 hold, and keeps all five games', () => {
+    const before = toJSON(silver);
+    const err = refusal(silver);
+    expect(err.title).toBe('Cannot switch to Bo3');
+    expect(err.lines).toEqual(['G4 has 10 bans, 10 picks, ICL win', 'G5 has 6 bans']);
+    expect(err.hint).toBe('Still on Bo5, nothing was removed. To switch, undo (Z) G4 and G5 back to empty.');
+    expect(toJSON(silver)).toBe(before);
+    expect([silver.format, silver.games.length, silver.active]).toEqual([5, 5, 4]);
+    reloads(silver);
+  });
+
+  it('is refused for a single ban, a single pick or a result on its own, in either game', () => {
+    const apex = buildPreset('c9-vs-apx-bo5'); // G3 live, G4 and G5 empty
+    const oneBan = act(setActive(apex, 3), 'syndra');
+    expect(refusal(oneBan).lines).toEqual(['G4 has 1 ban']);
+    const onePick = playGame(apex, 4, ['leesin', 'maokai', 'jarvan', 'viktor', 'poppy', 'syndra', 'gragas']);
+    expect(refusal(onePick).lines).toEqual(['G5 has 6 bans, 1 pick']);
+    // Only an imported file can hold a result on an empty game.
+    const raw = JSON.parse(toJSON(apex));
+    raw.games[4].winner = 'home';
+    expect(refusal(fromJSON(JSON.stringify(raw))).lines).toEqual(['G5 has C9 win']);
+  });
+
+  it('switches cleanly while G4 and G5 are still empty, keeping G1–G3 and clamping the open game', () => {
+    const apex = buildPreset('c9-vs-apx-bo5');
+    const bo3 = setFormat(apex, 3);
+    expect([bo3.format, bo3.games.length, bo3.active]).toEqual([3, 3, 2]);
+    expect(bo3.games).toEqual(apex.games.slice(0, 3));
+    reloads(bo3);
+    expect(setFormat(setActive(fresh(), 4), 3).active).toBe(2);
+  });
+
+  it('switches once G4 and G5 are undone back to empty', () => {
+    const cleared = emptiedG4G5(silver);
+    const bo3 = setFormat(cleared, 3);
+    expect([bo3.format, bo3.games.length, bo3.active]).toEqual([3, 3, 2]);
+    expect(bo3.games).toEqual(silver.games.slice(0, 3));
+    reloads(bo3);
+  });
+});
+
+// ── 26. Undo keeps the roles a coach set by hand ───────────────────────────
+
+describe('undo after a manual flex swap', () => {
+  /** BP1 Gragas auto-seats Top; the coach moves him to Jungle. */
+  const gragasJungle = () => swapRoles(act(atBp1(), 'gragas'), 'blue', 'TOP', 'JGL');
+  const blue = (s: Series) => activeGame(s).roles.blue;
+
+  it('Gragas Top → Jungle, pick Lee Sin, Undo: Lee Sin comes off and Gragas stays Jungle', () => {
+    const coached = act(act(gragasJungle(), 'kaisa'), 'xinzhao'); // RP1, RP2
+    expect(blue(coached)).toEqual({ JGL: 'gragas' });
+    const picked = act(coached, 'leesin'); // BP2: Lee Sin only jungles, so Gragas moves over
+    expect(blue(picked)).toEqual({ TOP: 'gragas', JGL: 'leesin' });
+    const back = undo(picked);
+    expect(blue(back)).toEqual({ JGL: 'gragas' });
+    expect(back).toEqual(coached);
+  });
+
+  it('also holds when the next pick leaves the board looking like auto seating', () => {
+    // K'Sante-style Top-only pick: Gragas is already in the jungle, so nobody moves.
+    const coached = act(act(gragasJungle(), 'kaisa'), 'xinzhao');
+    const picked = act(coached, 'aatrox');
+    expect(blue(picked)).toEqual({ TOP: 'aatrox', JGL: 'gragas' });
+    expect(undo(picked)).toEqual(coached);
+  });
+
+  it('keeps what the coach moved after the pick, and still puts the others back', () => {
+    let s = act(act(gragasJungle(), 'kaisa'), 'xinzhao');
+    s = act(s, 'orianna'); // BP2, Mid
+    s = act(s, 'leesin'); // BP3: Gragas moves Top
+    // Moving Gragas after the pick wins over the lineup the pick found.
+    expect(blue(undo(swapRoles(s, 'blue', 'TOP', 'SUP')))).toEqual({ SUP: 'gragas', MID: 'orianna' });
+    // Moving an unrelated champion does not stop Gragas going back to the jungle.
+    expect(blue(undo(swapRoles(s, 'blue', 'MID', 'BOT')))).toEqual({ JGL: 'gragas', BOT: 'orianna' });
+  });
+
+  it('survives a reload and a saved branch', () => {
+    const coached = act(act(gragasJungle(), 'kaisa'), 'xinzhao');
+    const picked = act(coached, 'leesin');
+    reloads(picked);
+    expect(undo(fromJSON(toJSON(picked)))).toEqual(coached);
+    const saved = saveBranch(picked, 'flex');
+    const loaded = loadBranch(undo(saved), 'br-1');
+    expect(blue(undo(loaded))).toEqual({ JGL: 'gragas' });
+    reloads(loaded);
+  });
+
+  it('records nothing until a coach moves somebody, so ordinary series and links do not change', () => {
+    const played = autoFill(buildPreset('c9-vs-apx-bo5'));
+    expect(played.games.some((g) => 'rolesBefore' in g)).toBe(false);
+  });
+
+  it('drops a recorded lineup that does not fit the draft instead of trusting it', () => {
+    const picked = act(act(act(gragasJungle(), 'kaisa'), 'xinzhao'), 'leesin');
+    const raw = JSON.parse(toJSON(picked));
+    raw.games[0].rolesBefore = { 9: { JGL: 'ahri' }, 3: { TOP: 'gragas' }, x: 1 };
+    const loaded = fromJSON(JSON.stringify(raw));
+    expect(activeGame(loaded)).not.toHaveProperty('rolesBefore');
+    expect(blue(undo(loaded))).toEqual({ TOP: 'gragas' });
+  });
+
+  it('undo(act(s)) is s for every legal lock, with random role swaps in between', () => {
+    const random = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    let recorded = 0;
+    for (let seed = 1; seed <= 40; seed++) {
+      const pick = random(seed * 15485863);
+      const one = <T>(list: readonly T[]) => list[pick(list.length)];
+      let s = fresh();
+      for (let i = 0; currentStep(activeGame(s)); i++) {
+        if (pick(3) === 0) {
+          s = swapRoles(s, one(['blue', 'red'] as const), one(ROLES), one(ROLES));
+          continue;
+        }
+        const legal = CHAMPIONS.filter((c) => canAct(s, c.id).ok);
+        // Flex champions, and champions whose lane is taken, are the ones that move teammates.
+        const lineup = activeGame(s).roles[currentStep(activeGame(s))!.side];
+        const contested = legal.filter((c) => c.roles.length > 1 || lineup[c.roles[0]]);
+        const next = act(s, one(contested.length && pick(4) ? contested : legal).id);
+        expect(undo(next), `seed ${seed}, move ${i}`).toEqual(s);
+        reloads(next);
+        if (next.games[0].rolesBefore !== s.games[0].rolesBefore) recorded++;
+        s = next;
+      }
+    }
+    // The run has to have reached picks made over a hand-arranged lineup.
+    expect(recorded).toBeGreaterThan(100);
+  });
+});
+
+// ── 27. Season 2026 objective clock ────────────────────────────────────────
+
+describe('Season 2026 objective clock', () => {
+  it('lists the four radar windows at their Patch 26.x times', () => {
+    expect(OBJECTIVES.map((o) => [o.axis, o.name])).toEqual([
+      ['grubs', 'Voidgrubs (8:00, setup 7:45)'],
+      ['drake', '2-Drake / Rift Herald (15:00)'],
+      ['siege', 'Baron Siege (20:00+)'],
+      ['sideLane', 'Side-lane 1-3-1'],
+    ]);
+  });
+
+  it('puts each comp score under its window in the coaching report', () => {
+    const demo = demoMidSeries();
+    const ev = evaluate(demo);
+    const md = buildSeriesReport(demo).markdown;
+    expect(md).toContain('## Objective windows · G3 (Season 2026 clock)');
+    for (const o of OBJECTIVES) expect(md).toContain(`| ${o.name} | ${ev.blue.radar[o.axis]} | ${ev.red.radar[o.axis]} |`);
+    expect(buildSeriesReport(buildPreset('sandbox-bo5')).markdown).toContain('| Voidgrubs (8:00, setup 7:45) | — | — |');
+  });
+
+  it('keeps retired 2025 objective names and timings out of the app, its presets and its docs', () => {
+    // Patch 26.1 removed an epic monster and put Baron at 20:00; grubs spawn at 8:00 and Herald at 15:00.
+    const RETIRED = /atakhan|\b5:45\b|\b6:00\b|\b6m\s*grubs|grubs\s*\(?6\s*(m\b|-?min)|6-min|25-min|\b25:00\b|\b16:00\b/i;
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    const sources = (readdirSync(`${root}src`, { recursive: true }) as string[])
+      .filter((f) => /\.(ts|tsx|css)$/.test(f) && !f.endsWith('.test.ts'))
+      .map((f) => `src/${f}`);
+    const docs = ['README.md', '.junie/guidelines.md', ...readdirSync(`${root}docs_dev`).filter((f) => /\.(md|svg)$/.test(f)).map((f) => `docs_dev/${f}`)];
+    expect(sources.length).toBeGreaterThan(30);
+    expect(docs.length).toBeGreaterThan(5);
+    for (const file of [...sources, ...docs]) expect(readFileSync(`${root}${file}`, 'utf8'), file).not.toMatch(RETIRED);
   });
 });

@@ -114,6 +114,13 @@ export interface TeamProfile {
 
 export type RoleMap = Partial<Record<Role, string>>;
 
+/**
+ * The picking side's roles as a pick found them, keyed by draft step index.
+ * Recorded only when a coach's role move means the draft alone cannot give them
+ * back, so that Undo can.
+ */
+export type RolesBefore = Record<number, RoleMap>;
+
 export interface GameDraft {
   n: number;
   blueTeam: TeamKey;
@@ -121,6 +128,7 @@ export interface GameDraft {
   actions: string[];
   roles: { blue: RoleMap; red: RoleMap };
   winner: TeamKey | null;
+  rolesBefore?: RolesBefore;
 }
 
 export interface Branch {
@@ -130,6 +138,7 @@ export interface Branch {
   blueTeam: TeamKey;
   actions: string[];
   roles: { blue: RoleMap; red: RoleMap };
+  rolesBefore?: RolesBefore;
 }
 
 export interface Series {

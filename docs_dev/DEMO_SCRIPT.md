@@ -1,6 +1,6 @@
 # DRAFTBOOK demo script (target 2:50)
 
-Written for v2.8.0 (165 Vitest tests passing).
+Written for v2.9.0 (186 Vitest tests passing).
 
 Record at 1280×800 or larger. Start from a fresh browser profile so the app
 opens on the default preset: **C9 Blue vs Apex Legion, Bo5, Game 3 live**, with
@@ -13,7 +13,7 @@ ready for the share link at 1:34.
 |---|---|---|
 | 0:00–0:08 | Full desk, no interaction | "Fearless Draft locks every champion already picked in a series. By Game 3, twenty are gone. DRAFTBOOK is built for that." |
 | 0:08–0:17 | **Lock provenance:** hover the gold `G1` tile for Orianna, then any `G2` tile | "Every lock says where it came from: Game 1, Blue side, Cloud9, picked at BP1 by our mid." |
-| 0:17–0:23 | Point at Apex's Fearless pool watch and the gold alert on the coach deck | "Apex's bot laner is down to two comfort picks, Aphelios and Zeri. A Phase-2 ban there pushes them off-meta." |
+| 0:17–0:23 | Point at Apex's Fearless pool watch and the gold alert on the coach deck | "Apex's bot laner is down to one comfort pick, Aphelios, plus a pocket Zeri. A Phase-2 ban there pushes them off-meta." |
 | 0:23–0:33 | **Turn clock and hotkeys:** click **Start**. On the Draft Coach tab, read the #1 call's reasons and press `1`. The clock jumps back to `0:30` and keeps counting for RP1 | "Every point in the coach's ranking has a reason. Press one: the top call locks and the stage clock restarts. No black box and no LLM." |
 | 0:33–0:55 | **Flex bluff and counter-draft:** press `N` three times, so C9 is on the clock at BP3. Point at Apex's flex pills, the `COUNTER-DRAFT` strip, then `FLEX · TOP/JGL` on Gragas and the coach's `+5 Flex hides MID/BOT until Phase 2`. Click **Lee Sin** and Gragas's pill goes. Press `Z` and it comes back | "Apex has two picks we cannot read yet, so the coach says hold our lane counter until Phase 2 and offers a safe blind. We bluff too: a pick that keeps two lanes open scores extra. Gragas can still go top or jungle. Take a jungler, and Gragas locks top." |
 | 0:55–1:02 | **Keyboard:** press `/`, type `aph`, `Enter`, `Esc`; press `Z`; click **Play out G3** | "Slash to search, Enter to lock, Z to undo. Play out finishes the game through the same Fearless rules." |

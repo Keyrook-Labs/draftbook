@@ -45,7 +45,7 @@ export const CLOUD9: TeamProfile = {
   },
   macro: dna(
     { grubsPrio: 61, firstDrakePrio: 55, laneSwap: 18, jgPathTop: 48, heraldToTower: 62 },
-    ['Bot-side 2v2 prio into first drake', 'Plays for 25-min Atakhan setups'],
+    ['Bot-side 2v2 prio into first drake', 'Sets vision early for the 20:00 Baron spawn'],
   ),
 };
 
@@ -67,7 +67,7 @@ const APEX_LEGION: TeamProfile = {
   macro: dna(
     { grubsPrio: 68, firstDrakePrio: 41, laneSwap: 22, jgPathTop: 64, heraldToTower: 57 },
     [
-      'Wraithe full-clears top-to-bot in 64% of games; first grubs fight at 5:45',
+      'Wraithe full-clears top-to-bot in 64% of games; sets 8:00 grubs at 7:45',
       'Gives first drake to trade grubs ×3 — punish with bot 2v2 prio',
       'Lane-swaps when Kalista is on Blue side (22%)',
     ],
@@ -154,7 +154,7 @@ function apexSeries(): Series {
     away: APEX_LEGION,
     firstBlue: 'home',
     notes:
-      'G3 plan: deny Kairo the last hypercarries, take bot prio for drake 1. Hold Azir/Aphelios ban for R-side G4. Atakhan setup at 20:00 with Rell/Sejuani-style engage.',
+      'G3 plan: deny Kairo the last hypercarries, take bot prio for drake 1, set 8:00 grubs at 7:45. Hold Azir/Aphelios ban for R-side G4. Baron setup at 20:00 with Rell/Sejuani-style engage.',
   });
   // Game 1 — C9 Blue. C9 win.
   s = playGame(s, 0, [
@@ -185,7 +185,7 @@ function vanguardSeries(): Series {
     home: CLOUD9,
     away: VANGUARD_FIVE,
     firstBlue: 'home',
-    notes: 'Down 0-1. On Red side we hold last pick: keep a counter for Quill. Concede drake 1, trade grubs ×3 + Herald top.',
+    notes: 'Down 0-1. On Red side we hold last pick: keep a counter for Quill. Concede drake 1, trade 8:00 grubs ×3 and the 15:00 Herald top.',
   });
   s = playGame(s, 0, [
     'skarner', 'kalista', 'azir', 'vi', 'rumble', 'orianna',

@@ -15,6 +15,7 @@ import {
   teamProfile,
 } from './draft';
 import { readFlex, sideFlex } from './flex';
+import { OBJECTIVES, evaluate, type Radar } from './macro';
 import { analyzePoolSurvival, sheetPinchBans, type RoleSurvival } from './poolSurvival';
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from './types';
 
@@ -91,6 +92,25 @@ function summary(series: Series): string[] {
         ['Cumulative Fearless locks', `${count(series.active)} going into G${g.n}${after}`],
         ['Current draft', step ? `G${g.n} ${step.label}: ${tagOf(series, teamOnSide(g, step.side))} to ${step.kind}` : `G${g.n} draft complete`],
       ],
+    ),
+  ];
+}
+
+/** The open game's comps against the Season 2026 objective clock. */
+function objectiveSection(series: Series): string[] {
+  const ev = evaluate(series);
+  const score = (team: TeamKey, axis: keyof Radar) => {
+    const side = ev.blue.team === team ? ev.blue : ev.red;
+    return side.curve ? String(side.radar[axis]) : '—';
+  };
+  return [
+    `## Objective windows · G${activeGame(series).n} (Season 2026 clock)`,
+    '',
+    "How well each comp's picks so far play the window, 0–100.",
+    '',
+    ...table(
+      ['Window', tagOf(series, 'home'), tagOf(series, 'away')],
+      OBJECTIVES.map((o) => [o.name, score('home', o.axis), score('away', o.axis)]),
     ),
   ];
 }
@@ -226,6 +246,8 @@ export function formatSeriesReport(series: Series): string {
     `Matchup: ${nameOf(series, 'home')} (${tagOf(series, 'home')}) vs ${nameOf(series, 'away')} (${tagOf(series, 'away')}) · Bo${series.format} · ${MODE[series.mode].name}`,
     '',
     ...summary(series),
+    '',
+    ...objectiveSection(series),
     '',
     '## Game-by-game drafts',
     '',

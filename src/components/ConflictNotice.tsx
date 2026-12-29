@@ -1,8 +1,8 @@
 import { Lock, X } from 'lucide-react';
-import type { FearlessConflictError } from '../engine/draft';
+import type { RefusalError } from '../engine/draft';
 
-/** Shown when a mode switch or branch load would break Fearless. Nothing on the board has changed. */
-export function ConflictNotice({ notice, onDismiss }: { notice: FearlessConflictError; onDismiss: () => void }) {
+/** Shown when a mode switch, format switch or branch load is refused. Nothing on the board has changed. */
+export function ConflictNotice({ notice, onDismiss }: { notice: RefusalError; onDismiss: () => void }) {
   return (
     <div className="linknotice conflict" role="alert">
       <Lock size={15} />

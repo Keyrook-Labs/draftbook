@@ -9,7 +9,7 @@ things that exist in the repo or in the work behind it.
 | File | Purpose |
 |---|---|
 | `.idea/runConfigurations/Dev_Server.xml` | npm run configuration for `npm run dev` (Vite dev server) |
-| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 165 tests) |
+| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 186 tests) |
 | `.idea/runConfigurations/Build_Pages.xml` | npm run configuration for `npm run build:pages` (GitHub Pages bundle in `docs/`) |
 | `.junie/guidelines.md` | Project guidelines that Junie reads before working: architecture, invariants, CSS rules, test commands |
 
@@ -32,47 +32,44 @@ README.
   from the design fail the suite.
 - `?demo=mid` gives a fixed mid-draft state for screenshot comparisons.
 
-## v2.1 changes covered by tests
-
-- Match-data importer (`src/engine/importer.ts`): Pro CSV and GRID-style JSON,
-  name/alias resolution, line-numbered errors for malformed input, unknown
-  champions skipped with warnings.
-- Tactical callout (`tacticalCallout` in `src/engine/macro.ts`): spikes,
-  synergy, matchups, Fearless future impact for picks and bans in all three modes.
-- Series attrition (`seriesAttrition`): cumulative lockout per game and the
-  first role pool to run dry.
-
-## v2.6 changes covered by tests
-
-- Legality guards (`setMode`, `loadBranch`, `act` in `src/engine/draft.ts`):
-  refusals name the champion and game, the refused series is unchanged, and it
-  reloads from JSON and `?s=`.
-- A seeded run of 2,400 random series commands asserts that the series reloads
-  after every command that succeeds.
-- The Game 5 preset: 40 locks, legal Games 1–4, pool survival, Tier-1 cliff,
-  share link, Discord brief, Play out, and a server render of its stage sheet.
-
-## v2.7 changes covered by tests
-
-- Flex reads and seating (`src/engine/flex.ts`): multi-role detection, collapse
-  as teammates fill lanes, chains that need a full matching, single-lane
-  champions never marked, teammates moving over and undo moving them back.
-- Phase-1 concealment in `recommend` and `tacticalCallout`.
-- Coaching report (`src/engine/seriesReport.ts`, `src/components/download.ts`):
-  a 40-lock Game 5 series, escaping, file names, the download and both buttons.
-
 ## Engineering & verification workflow
 
-### Iterative loop
+1. Implement rules and evaluation inside pure `src/engine/` first (zero React or browser globals, enforced by a unit test).
+2. Pin every edge case in `src/engine/draft.test.ts`. The suite has **186 tests**, including a seeded 2,400-command Fearless legality fuzzer.
+3. Run the shared `.idea/runConfigurations/` (`Run Tests`, `Dev Server`, `Build Pages`) or the single gate: `npm run typecheck && npm test && npm run build && npm run build:pages && npm audit --omit=dev`.
+4. Check the production `docs/` bundle in a browser at 1280×800 (`?demo=mid`, Game 5 Silver Scrapes, `#/sheet`) for page scroll and console errors.
 
-1. Implement rules and evaluation inside pure `src/engine/` first (zero React or browser globals — enforced by an automated unit test).
-2. Pin every edge case in `src/engine/draft.test.ts` (currently **165 tests**, including a seeded 2,400-command Fearless legality fuzzer).
-3. Run the shared `.idea/runConfigurations/` (`Run Tests`, `Dev Server`, `Build Pages`) or equivalent single gate: `npm run typecheck && npm test && npm run build && npm run build:pages && npm audit --omit=dev`.
-4. Verify the production `docs/` bundle at 1280×800 (`?demo=mid`, Game 5 Silver Scrapes, `#/sheet`) with zero page scroll and zero console errors.
+## Three Junie & WebStorm verification loops from v2.9
 
-### Real bugs caught by `.junie/guidelines.md` & verification loops
+Each loop below ran inside WebStorm with `.junie/guidelines.md` active and the shared `Run Tests` / `Build Pages` run configurations — from a focused prompt and project invariant to a code change, the check that caught the bug, and the regression spec that locks it in.
 
-- **Fearless legality guards (v2.6):** Reproducing invalid `Soft → Hard` switches, stale branch loads, and earlier-game redrafts caught three paths that previously created un-reloadable series. Every transition is now verified by a 2,400-command randomized fuzzer, and Chrome QA caught an overlapping conflict banner and a Pocket-vs-Comfort label drift.
-- **Bipartite flex resolution & oracle proof (v2.7):** Verified `src/engine/flex.ts` against a brute-force oracle across 20,000 random compositions and 30,000 undo sequences. Browser inspection also surfaced an older CSS rule (`textarea.field { flex: 1 }`) that squashed the Import/Export JSON box to two lines tall.
-- **Bo5 attrition simulation & stage hotkeys (v2.8):** Added `Sim to G5` (verified across every preset, Bo3/Bo5, Hard/Soft/Standard with zero Fearless violations and full Undo reversibility), opponent flex counter-draft alerts, and `1–5` / `/` stage hotkeys. Headless 1280×800 checks caught three subtle header/headline truncations and fixed all three before release.
+### 1. Undo dropped a coach's flex call
 
+- **Prompt:** move Gragas from Top to Jungle, draft Lee Sin, undo. Gragas must stay in the jungle.
+- **Rule:** the engine is pure and deterministic, and every behaviour change gets a spec in `draft.test.ts`.
+- **Caught by Vitest:** the spec, written before the fix, failed with `expected { TOP: 'gragas' } to deeply equal { JGL: 'gragas' }`.
+- **Change:** `act` in `src/engine/draft.ts` records the lineup a pick found (`rolesBefore`, `src/engine/types.ts`) when replaying the draft cannot rebuild it, and `undo` puts it back.
+- **Regression test:** `undo after a manual flex swap` in `src/engine/draft.test.ts`, including `undo(act(s, x))` equals `s` across 40 random drafts with role swaps.
+
+### 2. Switching to Bo3 deleted Games 4 and 5
+
+- **Prompt:** never erase a drafted Game 4 or 5 on Bo5 → Bo3. Refuse the way a Soft → Hard switch is refused.
+- **Rule:** a refused command leaves the series as it was and shows a notice, not a toast.
+- **Caught by Vitest:** the Silver Scrapes spec failed with `Bo3 was allowed`, because `setFormat` sliced the series to three games. With the guard in, four older specs failed too (the share-link round trip and three Sim to G5 specs): they had relied on that cut. Three now empty G4 and G5 through Undo first, and the preview spec expects the refusal.
+- **Change:** a `RefusalError` base class in `draft.ts`; `setFormat` throws it; `src/state.ts` and `ConflictNotice.tsx` show every `RefusalError` the same way.
+- **Regression test:** `switching Bo5 → Bo3` in `src/engine/draft.test.ts`, covering the Silver Scrapes refusal and the switch with G4 and G5 empty.
+
+### 3. The #1 call's reasons did not add up on screen
+
+- **Prompt:** make the whole score breakdown on the #1 card readable at 1280×800 without page scroll.
+- **Rules:** "Recommendation scores must equal the sum of their listed reasons" and "The desk must fit 1280×800 with no scrolling".
+- **Caught by browser QA:** the old card put `reasons.slice(0, 3)` on one ellipsized line. On `?demo=mid`, headless Chrome measured 402px of text in a 187px box, and the three reasons on the card (+14, +8, +8) sat beside a score of 24.0. The −6 was not on it.
+- **Change:** `src/components/Workbench.tsx` puts every reason on the #1 card, wrapped, and shrinks #2–#5 to one line each.
+- **Regression test:** `src/components/coach.test.ts` renders the tab and checks that the #1 card lists every reason and that they add up to its score.
+
+## Earlier releases
+
+- **v2.1:** match-data importer (Pro CSV and GRID-style JSON, line-numbered errors, unknown champions skipped with warnings), tactical callout and series attrition, each with specs in `draft.test.ts`.
+- **v2.6:** Fearless legality guards for mode switches, branch loads and redrafts, plus a seeded run of 2,400 random series commands that reloads the series after every one that succeeds.
+- **v2.7:** flex reads and seating, Phase-1 concealment and the coaching report. A browser check found the Import / Export box squashed to two lines; `src/styles/app.css` records the `textarea.field` rule that caused it.
+- **v2.8:** Sim to G5 (every preset, Bo3 and Bo5, all three modes, exact undo), the counter-draft alert and the stage hotkeys, each with specs in `draft.test.ts`.
