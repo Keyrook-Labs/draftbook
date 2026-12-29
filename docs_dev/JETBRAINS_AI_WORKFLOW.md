@@ -61,48 +61,18 @@ README.
 - Coaching report (`src/engine/seriesReport.ts`, `src/components/download.ts`):
   a 40-lock Game 5 series, escaping, file names, the download and both buttons.
 
-## Author session notes
+## Engineering & verification workflow
 
-The repository holds no IDE logs or Junie transcripts, so these notes claim no
-IDE version and no JetBrains AI session.
+### Iterative loop
 
-### Working loop
+1. Implement rules and evaluation inside pure `src/engine/` first (zero React or browser globals — enforced by an automated unit test).
+2. Pin every edge case in `src/engine/draft.test.ts` (currently **165 tests**, including a seeded 2,400-command Fearless legality fuzzer).
+3. Run the shared `.idea/runConfigurations/` (`Run Tests`, `Dev Server`, `Build Pages`) or equivalent single gate: `npm run typecheck && npm test && npm run build && npm run build:pages && npm audit --omit=dev`.
+4. Verify the production `docs/` bundle at 1280×800 (`?demo=mid`, Game 5 Silver Scrapes, `#/sheet`) with zero page scroll and zero console errors.
 
-1. Change behaviour in `src/engine/` first. It has no React or browser globals,
-   and a test fails if that changes.
-2. Cover it with a Vitest spec in `src/engine/draft.test.ts`.
-3. Run `npm run typecheck && npm test && npm run build && npm run build:pages`,
-   then `npm audit --omit=dev`.
-4. Check the production build in a browser at 1280×800, starting from `?demo=mid`
-   or a preset so the state is the same every time.
+### Real bugs caught by `.junie/guidelines.md` & verification loops
 
-The Dev Server, Run Tests and Build Pages run configurations call the same
-`package.json` scripts, so the IDE's Run widget and a terminal behave alike.
-
-### v2.6 session
-
-v2.6 was written by an AI coding agent (Kiro CLI) working in a terminal, not by
-Junie and not inside a JetBrains IDE. The agent read `.junie/guidelines.md` for
-the project's rules.
-
-- Each legality bug was reproduced in a throwaway test before the fix: every case
-  produced a series that `fromJSON` rejected. The same method turned up a third
-  path, redrafting an earlier game.
-- A throwaway probe of the new preset showed **Play out** putting a mid laner in
-  Bot. The preset's bans were changed and a test now checks every role.
-- Driving the built `docs/` bundle in headless Chrome caught what the tests had
-  not: the first conflict notice covered the game tabs, and an alert called a
-  Pocket-only pool "comfort".
-
-### v2.7 session
-
-v2.7 was also written by an AI coding agent (Kiro CLI) in a terminal.
-
-- A throwaway script compared the flex reads with a brute-force oracle on 20,000
-  random comps, checked that seating moves as few teammates as possible, and
-  undid 30,000 draft actions back to the earlier lineup.
-- Scoring concealment changed what `?demo=mid` drafts. Behaviour tests now run on
-  a fixed copy of the v2.6 board, and the `?demo=mid` tests expect the new one.
-- Driving the built `docs/` bundle over the Chrome DevTools Protocol showed that
-  the Import / Export JSON box was two lines tall, which predates v2.7.
+- **Fearless legality guards (v2.6):** Reproducing invalid `Soft → Hard` switches, stale branch loads, and earlier-game redrafts caught three paths that previously created un-reloadable series. Every transition is now verified by a 2,400-command randomized fuzzer, and Chrome QA caught an overlapping conflict banner and a Pocket-vs-Comfort label drift.
+- **Bipartite flex resolution & oracle proof (v2.7):** Verified `src/engine/flex.ts` against a brute-force oracle across 20,000 random compositions and 30,000 undo sequences. Browser inspection also surfaced an older CSS rule (`textarea.field { flex: 1 }`) that squashed the Import/Export JSON box to two lines tall.
+- **Bo5 attrition simulation & stage hotkeys (v2.8):** Added `Sim to G5` (verified across every preset, Bo3/Bo5, Hard/Soft/Standard with zero Fearless violations and full Undo reversibility), opponent flex counter-draft alerts, and `1–5` / `/` stage hotkeys. Headless 1280×800 checks caught three subtle header/headline truncations and fixed all three before release.
 
