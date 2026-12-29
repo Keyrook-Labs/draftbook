@@ -96,6 +96,21 @@ describe('draft coach cards', () => {
       expect(shown).toContain(label);
     }
   });
+
+  it('shows one compact reply strip on each of the top three pick cards with the full forecast in its description', () => {
+    const { cards } = coach(demoMidSeries());
+    expect(cards).toHaveLength(5);
+    for (const card of cards.slice(0, 3)) {
+      expect(card.match(/class="rec-reply"/g)).toHaveLength(1);
+      expect(text(card)).toMatch(/Reply .+ · Shield .+2-PLY [−+]\d+\.\d→[−+]\d+\.\d/);
+      expect(card).toMatch(/aria-description="If locked → Opp likely answers: .+Assumes our BP5: .+Counter-threat: .+Shield ban: .+2-Ply Net Edge: /);
+    }
+    expect(cards.slice(3).join('')).not.toContain('rec-reply');
+  });
+
+  it('keeps reply strips out of ban cards', () => {
+    expect(coach(buildPreset('sandbox-bo5')).html).not.toContain('rec-reply');
+  });
 });
 
 describe('branch comparator ledger', () => {

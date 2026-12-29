@@ -86,11 +86,15 @@ export function sideFlex(roles: RoleMap): FlexRead[] {
  * is no such lineup.
  */
 export function seatPick(roles: RoleMap, champId: string): RoleMap | null {
+  return seatInRoles(roles, champId, champ(champId).roles);
+}
+
+function seatInRoles(roles: RoleMap, champId: string, firstRoles: readonly Role[]): RoleMap | null {
   // Breadth-first over "who takes which role", so the shortest chain of moves wins.
   const takenBy = new Map<Role, { id: string; leaves: Role | null }>();
   const queue: { id: string; leaves: Role | null }[] = [{ id: champId, leaves: null }];
   for (let k = 0; k < queue.length; k++) {
-    for (const r of champ(queue[k].id).roles) {
+    for (const r of k === 0 ? firstRoles : champ(queue[k].id).roles) {
       if (takenBy.has(r)) continue;
       takenBy.set(r, queue[k]);
       const holder = roles[r];
@@ -110,8 +114,16 @@ export function seatPick(roles: RoleMap, champId: string): RoleMap | null {
  * never ambiguous when the side has no listed role left for it.
  */
 export function previewFlex(roles: RoleMap, champId: string): FlexRead {
-  if (!seatPick(roles, champId)) return { champ: champId, ambiguous: false, possibleRoles: [] };
-  return readFlex([...champsOn(roles), champId], roles).find((r) => r.champ === champId)!;
+  // The current seats already match every listed pick. A candidate can take
+  // a role exactly when an augmenting path starting in that role has room.
+  const listed = champ(champId).roles;
+  const possibleRoles = ROLES.filter((role) => listed.includes(role) && seatInRoles(roles, champId, [role]));
+  return {
+    champ: champId,
+    ambiguous: possibleRoles.length > 1,
+    possibleRoles,
+    ...(possibleRoles.length === 1 ? { resolvedRole: possibleRoles[0] } : {}),
+  };
 }
 
 /** Picks on one side whose lane is still open, most lanes first, then in the order of `picks`. */

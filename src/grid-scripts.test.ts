@@ -20,6 +20,7 @@ import {
   type Meta,
 } from '../scripts/lib/grid-lol.mjs';
 import { pairedBootstrap, wilson } from '../scripts/lib/stats.mjs';
+import { BACKTEST_PROOF } from './data/backtestProof';
 import { CHAMPIONS } from './data/champions';
 import { importMatchData } from './engine/importer';
 
@@ -301,6 +302,32 @@ describe.skipIf(!dataDir)('the local GRID corpus (set STL_DATA_DIR)', () => {
     expect(readme).toContain(`${c9.series.wins}–${c9.series.losses}`);
     expect(readme).toContain(`${c9.blue.hits}/${c9.blue.n}`);
     expect(readme).toContain(`${c9.red.hits}/${c9.red.n}`);
+  });
+
+  it('reproduces every metric displayed in Proof', () => {
+    const displayed = (value: number) => Number((100 * value).toFixed(1));
+    const { pickAccuracy, fearless, survival } = BACKTEST_PROOF;
+    expect(BACKTEST_PROOF.corpus).toEqual({
+      series: corpus.stats.series,
+      games: corpus.stats.games,
+      scoredPicks: result.evaluated.picks,
+      scoredTeamSeries: result.evaluated.teamSeries,
+    });
+    for (const model of ['eb', 'meta', 'history'] as const) {
+      const metric = result.overall[model].hit5;
+      expect(pickAccuracy[model]).toEqual({ rate: displayed(metric.rate), ci: metric.ci.map(displayed) });
+    }
+    expect(pickAccuracy.chance.rate).toBe(displayed(result.overall.chance.hit5.rate));
+    expect(pickAccuracy.historyLift).toBe(displayed(result.lifts.history.diff));
+    const { pre, live } = result.tracking.eb;
+    expect(fearless).toEqual({ blind: displayed(pre.rate), aware: displayed(live.rate), lift: displayed(live.rate - pre.rate) });
+    expect(survival).toEqual(result.exposure.map((tier) => ({
+      label: tier.label,
+      left: tier.min === tier.max ? String(tier.min) : `${tier.min}–${tier.max}`,
+      rate: displayed(tier.rate),
+      ci: tier.ci.map(displayed),
+      n: tier.n,
+    })));
   });
 
   it('exports Cloud9 Kia as a log the importer accepts', () => {

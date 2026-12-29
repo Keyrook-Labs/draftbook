@@ -334,6 +334,8 @@ export interface RolePool {
 }
 
 const TIER_ORDER: Record<PoolTier, number> = { Signature: 0, Comfort: 1, Pocket: 2 };
+const TIER1_BY_ROLE = new Map(ROLES.map((role) => [role, CHAMPIONS.filter((c) => c.tier === 1 && c.roles.includes(role))]));
+const COUNTERS_BY_CHAMP = new Map(CHAMPIONS.map((c) => [c.id, CHAMPIONS.filter((o) => o.counters.includes(c.id))]));
 
 export function poolStatus(series: Series, team: TeamKey, gi = series.active): RolePool[] {
   const prof = teamProfile(series, team);
@@ -356,7 +358,7 @@ export function poolStatus(series: Series, team: TeamKey, gi = series.active): R
         else if (picks[mySide === 'blue' ? 'red' : 'blue'].includes(e.champ)) state = 'taken';
         return { champ: e.champ, tier: e.tier, state, lockGame: lock?.game };
       });
-    const tier1 = CHAMPIONS.filter((c) => c.tier === 1 && c.roles.includes(role));
+    const tier1 = TIER1_BY_ROLE.get(role)!;
     return {
       role,
       player: player?.handle ?? `${prof.tag} ${ROLE_NAMES[role]}`,
@@ -444,12 +446,16 @@ export interface Reason {
 export function pinchValue(series: Series, target: TeamKey, champId: string, gi = series.active): { value: number; reasons: Reason[] } {
   const g = series.games[gi];
   const side = sideOfTeam(g, target);
-  const filled = new Set(ROLES.filter((r) => g.roles[side][r]));
+  return pinchInPools(poolStatus(series, target, gi), g.roles[side], champId);
+}
+
+function pinchInPools(pools: RolePool[], roles: RoleMap, champId: string): { value: number; reasons: Reason[] } {
   let value = 0;
   const reasons: Reason[] = [];
-  for (const rp of poolStatus(series, target, gi)) {
+  for (const rp of pools) {
+    if (roles[rp.role]) continue;
     const e = rp.entries.find((x) => x.champ === champId);
-    if (!e || e.state !== 'open' || filled.has(rp.role)) continue;
+    if (!e || e.state !== 'open') continue;
     const v = (TIER_W[e.tier] * 2) / (rp.open + 1);
     value += v;
     reasons.push({
@@ -508,7 +514,9 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
   const picks = gamePicks(g);
   const mine = picks[step.side];
   const theirs = picks[oppSide];
-  const oppOpen = openRoles(g.roles[oppSide]);
+  const oppRoles = g.roles[oppSide];
+  const oppOpen = openRoles(oppRoles);
+  const oppPools = poolStatus(series, opp);
   const gamesLeftAfter = series.format - 1 - series.active;
   const nextGame = g.n + 1;
   const out: Recommendation[] = [];
@@ -517,7 +525,7 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
     for (const c of CHAMPIONS) {
       if (used.has(c.id) || oppLocks.has(c.id)) continue;
       const reasons: Reason[] = [];
-      const pinch = pinchValue(series, opp, c.id);
+      const pinch = pinchInPools(oppPools, oppRoles, c.id);
       reasons.push(...pinch.reasons);
       if (c.tier === 1) reasons.push({ label: 'Tier-1 meta threat', value: 12 });
       else if (c.tier === 2) reasons.push({ label: 'Tier-2 meta', value: 5 });
@@ -546,7 +554,7 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
       else if (c.tier === 2) reasons.push({ label: 'Tier-2 meta pick', value: 8 });
       else reasons.push({ label: 'Off-meta pick', value: 2 });
       if (role !== c.roles[0]) reasons.push({ label: `Flex into ${role}`, value: -2 });
-      const hides = concealment(step, g.roles[step.side], c.id);
+      const hides = c.roles.length > 1 ? concealment(step, g.roles[step.side], c.id) : null;
       if (hides) reasons.push({ label: hides, value: CONCEALMENT_POINTS, flex: true });
       const tier = poolTierOf(series, actor, c.id, role);
       if (tier) reasons.push({ label: `${tier} for ${teamProfile(series, actor).tag} ${role}`, value: tier === 'Signature' ? 12 : tier === 'Comfort' ? 8 : 3 });
@@ -567,7 +575,7 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
       if (!myTags.has('Waveclear') && c.tags.includes('Waveclear') && (role === 'MID' || mine.length >= 3)) reasons.push({ label: 'Adds waveclear', value: 4 });
       if (myTags.has('Hypercarry') && !myTags.has('Peel') && c.tags.includes('Peel')) reasons.push({ label: 'Peels for hypercarry', value: 6 });
       if (oppOpen.some((r) => c.roles.includes(r)) && !oppLocks.has(c.id)) {
-        const deny = pinchValue(series, opp, c.id);
+        const deny = pinchInPools(oppPools, oppRoles, c.id);
         if (deny.value > 0) {
           const v = round1(deny.value * 20);
           const r0 = deny.reasons[0].label.match(/\((\w+)\)/)?.[1] ?? '';
@@ -580,7 +588,7 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
         else if (rp && !tier && rp.alive <= 4 && c.tier <= 2) reasons.push({ label: `Preserves Game ${nextGame} ${role} pool`, value: 4, carry: true });
       }
       if (step.index < 12) {
-        const openCounters = CHAMPIONS.filter((o) => o.counters.includes(c.id) && !used.has(o.id) && !oppLocks.has(o.id)).length;
+        const openCounters = COUNTERS_BY_CHAMP.get(c.id)!.filter((o) => !used.has(o.id) && !oppLocks.has(o.id)).length;
         if (openCounters > 0) reasons.push({ label: `Blind risk: ${openCounters} open counter${openCounters > 1 ? 's' : ''}`, value: -Math.min(8, 2 * openCounters) });
         else reasons.push({ label: 'Safe blind pick', value: 3 });
       }
@@ -589,8 +597,9 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
     }
   }
   out.sort((a, b) => b.score - a.score || a.champ.localeCompare(b.champ));
-  for (const r of out) r.reasons.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
-  return out.slice(0, limit);
+  const ranked = out.slice(0, limit);
+  for (const r of ranked) r.reasons.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
+  return ranked;
 }
 
 /** Ranked pinch-ban targets against `target` for the active game, independent of whose turn it is. */
@@ -598,9 +607,11 @@ export function pinchBanTargets(series: Series, target: TeamKey, limit = 6, gi =
   const g = series.games[gi];
   const used = new Set(g.actions);
   const locks = fearlessLocks(series, gi, target);
+  const pools = poolStatus(series, target, gi);
+  const roles = g.roles[sideOfTeam(g, target)];
   return CHAMPIONS.filter((c) => !used.has(c.id) && !locks.has(c.id))
     .map((c) => {
-      const p = pinchValue(series, target, c.id, gi);
+      const p = pinchInPools(pools, roles, c.id);
       const metaBonus = c.tier === 1 ? 0.15 : c.tier === 2 ? 0.05 : 0;
       return { champ: c.id, value: round1((p.value + (p.value > 0 ? metaBonus : 0)) * 40), reasons: p.reasons };
     })

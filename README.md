@@ -1,6 +1,6 @@
-# DRAFTBOOK
+# DRAFTBOOK v3.2.0
 
-> **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
+> **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
 **Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
@@ -38,6 +38,13 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## New in v3.2.0
+
+- **2-Ply Opponent Counter-Reply Lookahead.** On your pick turn, Coach cards #1–#3 show likely replies, the counter-threat, an earlier shield ban to prepare, and the composite edge from your side before and after the reply. Hover a card for slot labels and the assumed allied follow-up when you have two picks in a row. The same pick-and-ban scorer re-ranks after each simulated lock, so a double-pick reply accounts for its first pick.
+- **Proof · 745-Series Backtest.** Open **Proof** beside **Discord Brief**, or load [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) or [`?proof=1`](https://keyrook-labs.github.io/draftbook/?proof=1). The modal shows top-five pick accuracy, Hard Fearless lock lift, and off-comfort rates by survival tier. The hosted desk ships with synthetic rosters. The official GRID data stays local when reproducing the aggregate benchmark.
+
+![DRAFTBOOK v3.2.0 Proof modal at 1280×800: walk-forward validation across 745 real GRID pro series and 16,430 picks (65.8% EB Hit@5, +16.8 pp Hard Fearless lock lift, 86.6% CRITICAL off-comfort rate) with reproducible CLI command](docs_dev/screenshot-proof.png)
 
 ## New in v3.1
 
@@ -206,7 +213,7 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (240 tests with STL_DATA_DIR; 236 offline without local GRID data)
+npm test             # Vitest (269 tests with STL_DATA_DIR; 264 run offline)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 

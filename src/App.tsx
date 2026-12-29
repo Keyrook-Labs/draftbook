@@ -1,4 +1,4 @@
-import { Braces, Printer, Undo2 } from 'lucide-react';
+import { Braces, ChartNoAxesColumnIncreasing, Printer, Undo2 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { BriefButton } from './components/BriefButton';
 import { ChampionPool, type TileInfo } from './components/ChampionPool';
@@ -8,6 +8,7 @@ import { SideColumn } from './components/SideColumn';
 import { Sheet } from './components/Sheet';
 import { JsonModal, type ModalTab } from './components/JsonModal';
 import { LinkNotice } from './components/LinkNotice';
+import { ProofModal } from './components/ProofModal';
 import { ShareButton } from './components/ShareButton';
 import { SharedBadge } from './components/SharedBadge';
 import { Workbench, type BenchTab } from './components/Workbench';
@@ -54,22 +55,48 @@ const IMPORTED = 'imported';
 /** Controls that keep their own Enter. A draftable champion tile is the exception: Enter locks the highlight. */
 const OWNS_ENTER = 'button:not(.tile.open), a[href], input, select, textarea, summary, [role="button"], [role="tab"]';
 
-function useRoute() {
-  const [hash, setHash] = useState(() => window.location.hash);
+export function proofRequested(url: URL): boolean {
+  return url.hash.split('?')[0] === '#/proof' || url.searchParams.get('proof') === '1';
+}
+
+export function proofAddress(href: string, open: boolean): string {
+  const url = new URL(href);
+  if (open) {
+    url.searchParams.set('proof', '1');
+  } else {
+    url.searchParams.delete('proof');
+    const [route, query] = url.hash.split('?');
+    if (route === '#/proof') url.hash = query ? `?${query}` : '';
+  }
+  return url.href;
+}
+
+function useLocation() {
+  const [href, setHref] = useState(() => window.location.href);
   useEffect(() => {
-    const on = () => setHash(window.location.hash);
+    const on = () => setHref(window.location.href);
     window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
+    window.addEventListener('popstate', on);
+    return () => {
+      window.removeEventListener('hashchange', on);
+      window.removeEventListener('popstate', on);
+    };
   }, []);
-  return hash.startsWith('#/sheet') ? 'sheet' : 'desk';
+  const setProof = (open: boolean) => {
+    const next = proofAddress(window.location.href, open);
+    window.history.replaceState(window.history.state, '', next);
+    setHref(next);
+  };
+  return { url: new URL(href), setProof };
 }
 
 export default function App() {
-  const route = useRoute();
+  const { url, setProof } = useLocation();
+  const proofOpen = proofRequested(url);
   const store = useSeries();
   return (
     <>
-      {route === 'sheet' ? (
+      {url.hash.startsWith('#/sheet') ? (
         <Sheet
           series={store.draft}
           preset={store.preset}
@@ -78,14 +105,15 @@ export default function App() {
           note={store.sim ? `Your draft · the ${simRange(store.sim)} sim is not on this sheet` : undefined}
         />
       ) : (
-        <Desk store={store} />
+        <Desk store={store} proofOpen={proofOpen} onProof={() => setProof(true)} />
       )}
       {store.linkError && <LinkNotice reason={store.linkError} onDismiss={store.dismissLinkError} />}
+      {proofOpen && <ProofModal onClose={() => setProof(false)} />}
     </>
   );
 }
 
-function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
+function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSeries>; proofOpen: boolean; onProof: () => void }) {
   const { series, run, preset, loadPreset, toast, setSeries, replaceSeries, draft, sim, simulate, undoSim, flash, demo, shared, keepShared, hasSaved, conflict, dismissConflict } = store;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | null>(null);
@@ -228,7 +256,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
    * re-run it instead of locking the highlight. Keyboard focus is unaffected.
    */
   const keepFocusOnClick = useCallback((e: MouseEvent) => {
-    if (!(e.target as Element).closest('button')) return;
+    if (!(e.target as Element).closest('button:not(.proof-trigger)')) return;
     e.preventDefault();
     const held = document.activeElement;
     if (held instanceof HTMLElement && held !== searchRef.current) held.blur();
@@ -247,7 +275,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
       const t = e.target as HTMLElement;
       const inSearch = t === searchRef.current;
       const typing = !inSearch && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
-      if (modal) return;
+      if (modal || proofOpen) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchRef.current?.focus();
@@ -312,7 +340,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, modal, stepNext, dismissConflict]);
+  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, modal, proofOpen, stepNext, dismissConflict]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
   const imported = series.away.source;
@@ -405,6 +433,9 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           </button>
           <ShareButton series={draft} preset={preset} flash={flash} />
           <BriefButton series={draft} flash={flash} label="Discord Brief" />
+          <button type="button" className="tbtn proof-trigger" onClick={onProof} aria-haspopup="dialog" title="Proof · 745-Series Backtest">
+            <ChartNoAxesColumnIncreasing size={13} aria-hidden="true" /> Proof
+          </button>
           <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
             <Printer size={13} /> Stage sheet
           </button>

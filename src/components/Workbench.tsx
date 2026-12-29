@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { FlexAlert } from '../engine/flex';
+import { counterReplyLookahead, type CounterReplyPreview } from '../engine/lookahead';
 import { OBJECTIVES, type CohesionItem, type DepletionAlert, type DraftEval, type Reason, type Recommendation, type RolePool, type SeriesAttrition } from '../engine/macro';
 import { moveCost, type MoveCost } from '../engine/poolCost';
 import type { PoolSurvival } from '../engine/poolSurvival';
@@ -74,6 +75,41 @@ const Signed = ({ r }: { r: Reason }) => (
   </>
 );
 
+const edgePoints = (edge: number) => `${edge < 0 ? '−' : '+'}${Math.abs(edge).toFixed(1)}`;
+
+function replyDetail(preview: CounterReplyPreview): string[] {
+  const { replies, followThrough, threat, shieldBan, onePlyEdge, beforeReplyEdge, afterReplyEdge, netSwing, stop } = preview;
+  const moves = replies.map((r) => `${champ(r.champ).name} (${r.slot}${r.role ? ` ${r.role}` : ''})`).join(' + ');
+  return [
+    replies.length
+      ? `If locked → Opp likely ${replies[0].kind === 'ban' ? 'bans' : 'answers'}: ${moves}`
+      : stop === 'final' ? 'If locked → Final pick' : 'If locked → No legal reply',
+    ...followThrough.map((r) => `Assumes our ${r.slot}: ${champ(r.champ).name}`),
+    ...(threat ? [`Counter-threat: ${[threat.tag, threat.action.role].filter(Boolean).join(' / ')}${threat.countersCandidate ? ' · directly counters this pick' : ''}`] : []),
+    ...(shieldBan ? [`Shield ban: ${champ(shieldBan).name} · earlier ban prep`] : []),
+    ...(replies.length ? [`2-Ply Net Edge: ${edgePoints(onePlyEdge)} after our lock${followThrough.length ? ` · ${edgePoints(beforeReplyEdge)} before their turn` : ''} → ${edgePoints(afterReplyEdge)} after reply (${edgePoints(netSwing)} pts)`] : []),
+  ];
+}
+
+function ReplyStrip({ preview }: { preview: CounterReplyPreview }) {
+  const { replies, threat, shieldBan, onePlyEdge, afterReplyEdge, netSwing, stop } = preview;
+  return (
+    <span className="rec-reply" aria-hidden="true">
+      <span className="reply-line">
+        <b>{replies[0]?.kind === 'ban' ? 'Opp ban' : 'Reply'}</b>{' '}
+        {replies.length ? replies.map((r) => champ(r.champ).short).join(' + ') : stop === 'final' ? 'Final pick' : 'No legal reply'}
+        {threat && <span className={threat.countersCandidate ? 'reply-threat' : undefined}> · {threat.action.role ?? threat.tag}</span>}
+        {shieldBan && <> · Shield {champ(shieldBan).short}</>}
+      </span>
+      {replies.length > 0 && (
+        <span className="reply-edge">
+          2-PLY <span className={netSwing < 0 ? 'reply-threat' : netSwing > 0 ? 'pos' : undefined}>{edgePoints(onePlyEdge)}→{edgePoints(afterReplyEdge)}</span>
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function Workbench(p: Props) {
   const { series } = p;
   const opp = series.away;
@@ -143,9 +179,10 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
   const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
   const edgeSide = ev.edge >= 0 ? 'BLUE' : 'RED';
   const costs = useMemo(() => recs.map((r) => moveCost(series, r)), [series, recs]);
+  const previews = useMemo(() => counterReplyLookahead(series, recs.map((r) => r.champ)), [series, recs]);
   const actorSide = step?.side === 'red' ? 'c-red' : 'c-blue';
   return (
-    <div className={`coach${flexAlert ? ' alerted' : ''}`}>
+    <div className={`coach${flexAlert ? ' alerted' : ''}${previews.length ? ' with-replies' : ''}`}>
       {flexAlert && (
         <div className="flexcall" role="status" title={`${flexAlert.headline} · ${flexAlert.advice}`}>
           <span className="fk">
@@ -183,6 +220,8 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
             // Flex concealment leads, so it is read first and truncation never hides it.
             const reasons = [...r.reasons.filter((x) => x.flex), ...r.reasons.filter((x) => !x.flex)];
             const cost = costs[i];
+            const preview = previews.find((p) => p.candidate === r.champ);
+            const detail = preview ? replyDetail(preview) : [];
             // Shown when this game and the next pull apart: the score without the next-game lines.
             const split = cost?.carry ? cost.today : null;
             return (
@@ -191,7 +230,13 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
                 className={lead ? 'rec lead' : 'rec alt'}
                 data-split={split === null ? undefined : ''}
                 onClick={() => onLock(r.champ)}
-                title={[`Press ${i + 1} to lock`, ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`), ...(cost ? ['', ...cost.lines] : [])].join('\n')}
+                title={[
+                  `Press ${i + 1} to lock`,
+                  ...(preview ? ['', ...detail, ''] : []),
+                  ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`),
+                  ...(cost ? ['', ...cost.lines] : []),
+                ].join('\n')}
+                aria-description={preview ? detail.join('. ') : undefined}
                 aria-keyshortcuts={String(i + 1)}
               >
                 <kbd className="rk">{i + 1}</kbd>
@@ -220,6 +265,7 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
                     ))}
                   </span>
                 )}
+                {preview && <ReplyStrip preview={preview} />}
               </button>
             );
           })}

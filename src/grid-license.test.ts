@@ -3,6 +3,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { REPO_ROOT, parseCsv, resolveDataDir } from '../scripts/lib/grid-lol.mjs';
+import { BACKTEST_PROOF } from './data/backtestProof';
 import { CHAMPIONS } from './data/champions';
 import { PRESETS } from './data/presets';
 import { SAMPLE_GRID_JSON, SAMPLE_PRO_CSV, importMatchData, parseProCsv } from './engine/importer';
@@ -37,7 +38,7 @@ const DATA_FILE =
   /\.(zst|jsonl|parquet|sqlite3?|duckdb)$|(^|\/)(games|rosters|teams|players|characters|tournaments|series)\.csv$|(^|\/)\.cache\/|grid-scouting\.json$|stl-hackathon-2026-grid-starter|stl-grid-data/i;
 
 /** The app's data and the built site. */
-const SHIPPED = [...walk('src/data'), ...walk('docs').filter((f) => /\.(js|css|html|txt|json)$/.test(f))];
+const SHIPPED = [...walk('src/data'), 'src/components/ProofModal.tsx', ...walk('docs').filter((f) => /\.(js|css|html|txt|json)$/.test(f))];
 
 /** Quoted values, split on the separators a CSV or list would use. */
 function values(source: string): string[] {
@@ -93,6 +94,19 @@ describe('GRID license: nothing from the data in this repository', () => {
       expect(text, file).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
       expect(text, file).not.toContain('Licensed GRID data exported');
     }
+  });
+
+  it('limits the Proof snapshot to corpus totals, rates, intervals, lifts and survival tiers', () => {
+    const rate = expect.any(Number);
+    const total = expect.any(Number);
+    const withInterval = { rate, ci: [rate, rate] };
+    const tier = (label: string, left: string) => ({ label, left, ...withInterval, n: total });
+    expect(BACKTEST_PROOF).toEqual({
+      corpus: { series: total, games: total, scoredPicks: total, scoredTeamSeries: total },
+      pickAccuracy: { eb: withInterval, meta: withInterval, history: withInterval, chance: { rate }, historyLift: rate },
+      fearless: { blind: rate, aware: rate, lift: rate },
+      survival: [tier('SAFE', '4–5'), tier('WATCH', '3'), tier('PINCH RISK', '2'), tier('CRITICAL', '0–1')],
+    });
   });
 });
 
