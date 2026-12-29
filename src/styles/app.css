@@ -512,7 +512,7 @@ button:disabled { cursor: not-allowed; }
   background: linear-gradient(100deg, #161D2B 0%, #10151F 100%); box-shadow: var(--spec), 0 2px 6px rgba(0, 0, 0, 0.28);
 }
 .rec:hover { border-color: var(--ivory-3); background: linear-gradient(100deg, #1C2436 0%, #121825 100%); }
-.rec:first-child { border-color: rgba(45, 212, 168, 0.35); background: linear-gradient(100deg, rgba(45, 212, 168, 0.10) 0%, #141B28 45%, #10151F 100%); }
+.rec.lead { border-color: rgba(45, 212, 168, 0.35); background: linear-gradient(100deg, rgba(45, 212, 168, 0.10) 0%, #141B28 45%, #10151F 100%); }
 /* #1 is a full card; #2–#5 are compact, which leaves #1 room for every reason.
    Every card carries its pool-cost line under the champion name. */
 .rec.lead { grid-template-columns: 14px 26px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; padding-top: 4px; padding-bottom: 4px; }
@@ -991,3 +991,73 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
 }
 .toast.err { background: var(--red); color: var(--ivory); }
+
+/* The tree sits in the native dialog layer so opening it leaves the live desk in place. */
+.rec-card { display: grid; grid-template-columns: minmax(0, 1fr) 61px; column-gap: 3px; }
+.rec-card > .rec { grid-column: 1 / -1; grid-row: 1; min-width: 0; }
+.rec-card:not(.has-preview) > .rec:has(+ .tree-trigger) { grid-column: 1; }
+.rec[data-highlighted] { border-color: var(--blue); }
+.tree-trigger {
+  grid-column: 2; grid-row: 1; z-index: 1; align-self: stretch;
+  color: var(--gold-hi); background: var(--desk-2); border: 1px solid var(--hair-2); border-radius: var(--r);
+  font: 600 9px/12px var(--f-mono); white-space: nowrap;
+}
+.rec-card.has-preview .rec-reply { padding-right: 63px; }
+.rec-card.has-preview .tree-trigger { align-self: end; margin: 0 4px 2px 0; height: 15px; }
+.tree-trigger:hover, .tree-trigger:focus-visible { border-color: var(--gold); color: var(--ivory); }
+
+.tree-dialog {
+  position: fixed; width: min(780px, calc(100vw - 32px)); max-height: calc(100dvh - 32px);
+  margin: auto; padding: 0; overflow: auto; border: 1px solid var(--hair-2); border-radius: var(--r);
+  background: var(--surface); color: var(--ivory); box-shadow: var(--lift);
+}
+.tree-dialog::backdrop { background: rgba(5, 7, 10, 0.74); }
+.tree-body { display: grid; gap: 12px; padding: 16px; }
+.tree-head, .tree-footer { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.tree-head h2 { margin: 2px 0 0; font: 700 33px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.02em; }
+.tree-kicker { color: var(--gold-hi); font: 600 10px/1.3 var(--f-mono); text-transform: uppercase; letter-spacing: 0.04em; }
+.tree-close { align-self: start; }
+.tree-root {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r); background: var(--plate);
+}
+.tree-root-edge { grid-column: 4; display: grid; gap: 2px; text-align: right; }
+.tree-root-edge b { font: 600 15px/1.1 var(--f-mono); }
+.tree-moves { display: flex; flex-wrap: wrap; column-gap: 8px; row-gap: 3px; margin: 2px 0 0; }
+.tree-move { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.tree-move + .tree-move { padding-left: 7px; border-left: 1px solid var(--hair); }
+.tree-move b { color: var(--ivory); font-weight: 600; }
+.tree-move .mono { font-size: 10px; color: var(--ivory-2); }
+.tree-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr); gap: 12px; }
+.tree-columns h3 { margin: 0 0 7px; font: 600 17px/1.1 var(--f-display); letter-spacing: 0.025em; text-transform: uppercase; }
+.tree-options { display: grid; gap: 6px; }
+.tree-option, .tree-answer {
+  border: 1px solid var(--hair-2); border-radius: var(--r); background: var(--plate); padding: 8px 10px;
+}
+.tree-option { text-align: left; }
+.tree-option:hover { border-color: var(--ivory-3); }
+.tree-option[aria-pressed="true"] { border-color: var(--gold-lo); background: linear-gradient(110deg, var(--gold-tint), var(--desk-2) 75%); }
+.tree-option-head { display: flex; justify-content: space-between; gap: 10px; color: var(--ivory-2); font: 600 10px/1.3 var(--f-mono); text-transform: uppercase; }
+.tree-option .tree-moves { margin-top: 5px; }
+.tree-threat {
+  display: inline-block; margin-top: 6px; padding: 1px 4px; color: var(--ivory-2);
+  border: 1px solid var(--hair); border-radius: var(--r); font-size: 10px;
+}
+.tree-threat.c-gold { color: var(--gold-hi); background: var(--gold-tint); }
+.tree-answer p, .tree-empty { margin: 0; color: var(--ivory-2); }
+.tree-bridge, .tree-edge-path, .tree-ledger { margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--hair); }
+.tree-edge-path { display: flex; align-items: center; gap: 7px; color: var(--ivory-2); }
+.tree-edge-path b, .tree-pool-row { font: 600 11px/1.3 var(--f-mono); color: var(--ivory); }
+.tree-ledger p { margin-top: 3px; font-size: 10.5px; }
+.tree-pool-row { margin-top: 4px; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; }
+.tree-pool-team { display: inline-flex; gap: 5px; }
+.tree-pool-team > span { color: var(--ivory-2); }
+.tree-pool-team > .c-gold { color: var(--gold-hi); }
+.tree-footer { border-top: 1px solid var(--hair); padding-top: 10px; }
+.tree-footer .tbtn { min-height: 29px; }
+@media (max-width: 640px) {
+  .tree-columns { grid-template-columns: minmax(0, 1fr); }
+  .tree-root { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .tree-follow { grid-row: 2; grid-column: 2 / -1; }
+  .tree-root-edge { grid-column: 3; }
+}

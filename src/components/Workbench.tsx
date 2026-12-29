@@ -3,13 +3,14 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { FlexAlert } from '../engine/flex';
-import { counterReplyLookahead, type CounterReplyPreview } from '../engine/lookahead';
+import { counterReplyLookahead, counterReplyTree, type CounterReplyPreview, type CounterReplyTree } from '../engine/lookahead';
 import { OBJECTIVES, type CohesionItem, type DepletionAlert, type DraftEval, type Reason, type Recommendation, type RolePool, type SeriesAttrition } from '../engine/macro';
 import { moveCost, type MoveCost } from '../engine/poolCost';
 import type { PoolSurvival } from '../engine/poolSurvival';
 import type { SeriesSim } from '../engine/seriesSim';
-import type { Series, TeamKey } from '../engine/types';
+import type { Branch, Series, TeamKey } from '../engine/types';
 import { BranchesTab, type PlanView } from './BranchesTab';
+import { CounterReplyDialog } from './CounterReplyDialog';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
 import { DataBadge } from './DataBadge';
 import { Emblem, RoleCrest } from './Glyphs';
@@ -35,6 +36,10 @@ interface Props {
   onSimulate: () => void;
   onUndoSim: () => void;
   onLock: (id: string) => void;
+  highlight: string | null;
+  treeCandidate: string | null;
+  onTree: (id: string | null) => void;
+  onForkReply: (tree: CounterReplyTree, rank: number) => Branch | null;
   onSaveBranch: (label: string) => void;
   onLoadBranch: (id: string) => void;
   onDeleteBranch: (id: string) => void;
@@ -116,6 +121,21 @@ export function Workbench(p: Props) {
   const g = series.games[series.active];
   const [planView, setPlanView] = useState<PlanView>('compare');
   const [pair, setPair] = useState<[string, string] | null>(null);
+  const tree = useMemo(() => p.treeCandidate ? counterReplyTree(series, p.treeCandidate) : null, [series, p.treeCandidate]);
+
+  const fork = (rank: number) => {
+    if (!tree) return;
+    const branch = p.onForkReply(tree, rank);
+    if (!branch) return;
+    const others = series.branches.filter((b) => b.id !== branch.id);
+    const sameGame = others.filter((b) => b.game === branch.game);
+    const peer = sameGame.filter((b) => b.actions.length === branch.actions.length && b.blueTeam === branch.blueTeam).at(-1)
+      ?? sameGame.at(-1) ?? others.at(-1);
+    setPair(peer ? [peer.id, branch.id] : null);
+    setPlanView('compare');
+    p.setTab('plan');
+    p.onTree(null);
+  };
 
   // ── Coach progression: read the coach, check the scout, compare two plans. Restarts each game. ──
   const gameKey = `${series.id}:${g.n}`;
@@ -168,14 +188,26 @@ export function Workbench(p: Props) {
         {p.tab === 'scout' && <Scout {...p} />}
         {p.tab === 'plan' && <BranchesTab {...p} view={planView} setView={setPlanView} pair={pair} setPair={setPair} />}
       </div>
+      {tree && p.tab === 'coach' && (
+        <CounterReplyDialog
+          key={tree.lock.champ}
+          tree={tree}
+          home={series.home.tag}
+          away={series.away.tag}
+          branchesFull={series.branches.length >= MAX_BRANCHES}
+          onClose={() => p.onTree(null)}
+          onFork={fork}
+        />
+      )}
     </section>
   );
 }
 
-function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
+function Coach({ series, recs, ev, flexAlert, sim, onLock, highlight, onTree, treeCandidate }: Props) {
   const g = series.games[series.active];
   const step = currentStep(g);
   const actor = step ? teamOnSide(g, step.side) : null;
+  const hasTree = step?.kind === 'pick' && actor === 'home';
   const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
   const edgeSide = ev.edge >= 0 ? 'BLUE' : 'RED';
   const costs = useMemo(() => recs.map((r) => moveCost(series, r)), [series, recs]);
@@ -225,48 +257,64 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
             // Shown when this game and the next pull apart: the score without the next-game lines.
             const split = cost?.carry ? cost.today : null;
             return (
-              <button
-                key={r.champ}
-                className={lead ? 'rec lead' : 'rec alt'}
-                data-split={split === null ? undefined : ''}
-                onClick={() => onLock(r.champ)}
-                title={[
-                  `Press ${i + 1} to lock`,
-                  ...(preview ? ['', ...detail, ''] : []),
-                  ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`),
-                  ...(cost ? ['', ...cost.lines] : []),
-                ].join('\n')}
-                aria-description={preview ? detail.join('. ') : undefined}
-                aria-keyshortcuts={String(i + 1)}
-              >
-                <kbd className="rk">{i + 1}</kbd>
-                <Emblem id={r.champ} size={lead ? 26 : 18} />
-                <span className="nm">
-                  <span>
-                    {c.name}
-                    <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
+              <div key={r.champ} className={`rec-card${preview ? ' has-preview' : ''}`} data-tree-candidate={hasTree ? r.champ : undefined}>
+                <button
+                  className={lead ? 'rec lead' : 'rec alt'}
+                  data-highlighted={r.champ === highlight ? '' : undefined}
+                  data-split={split === null ? undefined : ''}
+                  onClick={() => onLock(r.champ)}
+                  title={[
+                    `Press ${i + 1} to lock`,
+                    ...(preview ? ['', ...detail, ''] : []),
+                    ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`),
+                    ...(cost ? ['', ...cost.lines] : []),
+                  ].join('\n')}
+                  aria-description={preview ? detail.join('. ') : undefined}
+                  aria-keyshortcuts={String(i + 1)}
+                >
+                  <kbd className="rk">{i + 1}</kbd>
+                  <Emblem id={r.champ} size={lead ? 26 : 18} />
+                  <span className="nm">
+                    <span>
+                      {c.name}
+                      <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
+                    </span>
+                    {lead && split !== null && (
+                      <span className="split">
+                        NOW {fmt(split)} · G{cost!.nextGame} <span className={cost!.carry < 0 ? 'neg' : 'pos'}>{fmt(cost!.carry)}</span>
+                      </span>
+                    )}
                   </span>
-                  {lead && split !== null && (
-                    <span className="split">
-                      NOW {fmt(split)} · G{cost!.nextGame} <span className={cost!.carry < 0 ? 'neg' : 'pos'}>{fmt(cost!.carry)}</span>
+                  {!lead && <span className={reasons[0]?.flex ? 'why flexwhy' : 'why'}>{reasons[0] && <Signed r={reasons[0]} />}</span>}
+                  <span className="sc">{r.score.toFixed(1)}</span>
+                  {cost && <CostBadge cost={cost} side={actorSide} />}
+                  {!lead && split !== null && <span className="now">NOW {fmt(split)}</span>}
+                  {lead && (
+                    <span className="breakdown">
+                      {reasons.map((x, k) => (
+                        <span key={k} className={x.flex ? 'flexwhy' : undefined}>
+                          <Signed r={x} />
+                        </span>
+                      ))}
                     </span>
                   )}
-                </span>
-                {!lead && <span className={reasons[0]?.flex ? 'why flexwhy' : 'why'}>{reasons[0] && <Signed r={reasons[0]} />}</span>}
-                <span className="sc">{r.score.toFixed(1)}</span>
-                {cost && <CostBadge cost={cost} side={actorSide} />}
-                {!lead && split !== null && <span className="now">NOW {fmt(split)}</span>}
-                {lead && (
-                  <span className="breakdown">
-                    {reasons.map((x, k) => (
-                      <span key={k} className={x.flex ? 'flexwhy' : undefined}>
-                        <Signed r={x} />
-                      </span>
-                    ))}
-                  </span>
+                  {preview && <ReplyStrip preview={preview} />}
+                </button>
+                {hasTree && (
+                  <button
+                    type="button"
+                    className="tree-trigger"
+                    aria-haspopup="dialog"
+                    aria-expanded={treeCandidate === r.champ}
+                    aria-label={`2-Ply Tree for ${c.name}`}
+                    aria-keyshortcuts="T"
+                    title={`Inspect ${c.name}'s reply tree · T when highlighted`}
+                    onClick={() => onTree(r.champ)}
+                  >
+                    2-Ply Tree
+                  </button>
                 )}
-                {preview && <ReplyStrip preview={preview} />}
-              </button>
+              </div>
             );
           })}
         </div>

@@ -40,11 +40,12 @@ import {
 } from './engine/draft';
 import { boardKey, resolveHighlight, type HighlightChoice } from './engine/highlight';
 import { stageHotkey } from './engine/hotkeys';
+import { forkCounterReply, type CounterReplyTree } from './engine/lookahead';
 import { autoFill, depletionAlerts, evaluate, opponentFlexAlert, pinchBanTargets, poolStatus, recommend, recommendNextSlot, seriesAttrition, tacticalCallout } from './engine/macro';
 import { applyScoutProfile, isSyntheticSource } from './engine/importer';
 import { analyzePoolSurvival } from './engine/poolSurvival';
 import { simRange } from './engine/seriesSim';
-import type { FearlessMode, Role, Side } from './engine/types';
+import type { Branch, FearlessMode, Role, Side } from './engine/types';
 import { useSeries } from './state';
 
 const GRID_COLS = 15;
@@ -119,6 +120,7 @@ function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSerie
   const [role, setRole] = useState<Role | null>(null);
   const [choice, setChoice] = useState<HighlightChoice | null>(null);
   const [tab, setTab] = useState<BenchTab>('coach');
+  const [treeCandidate, setTreeCandidate] = useState<string | null>(null);
   const [swapSel, setSwapSel] = useState<{ side: Side; role: Role } | null>(null);
   /** The Import / Export tab that is open, if any. */
   const [modal, setModal] = useState<ModalTab | null>(null);
@@ -251,12 +253,23 @@ function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSerie
     return pair;
   }, [run]);
 
+  const forkReply = (tree: CounterReplyTree, rank: number): Branch | null => {
+    if (sim) return null;
+    let branch: Branch | null = null;
+    const ok = run((s) => {
+      const result = forkCounterReply(s, tree, rank);
+      branch = result.series.branches.find((b) => b.id === result.id) ?? null;
+      return result.series;
+    }, '2-ply line saved in Branches & Plan');
+    return ok ? branch : null;
+  };
+
   /**
    * A mouse click must not leave focus on a button, or the next Enter would
    * re-run it instead of locking the highlight. Keyboard focus is unaffected.
    */
   const keepFocusOnClick = useCallback((e: MouseEvent) => {
-    if (!(e.target as Element).closest('button:not(.proof-trigger)')) return;
+    if (!(e.target as Element).closest('button:not(.proof-trigger, .tree-trigger, .tree-dialog button)')) return;
     e.preventDefault();
     const held = document.activeElement;
     if (held instanceof HTMLElement && held !== searchRef.current) held.blur();
@@ -275,7 +288,7 @@ function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSerie
       const t = e.target as HTMLElement;
       const inSearch = t === searchRef.current;
       const typing = !inSearch && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT');
-      if (modal || proofOpen) return;
+      if (modal || proofOpen || treeCandidate) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         searchRef.current?.focus();
@@ -322,9 +335,16 @@ function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSerie
         }
         return;
       }
-      // 1–5, / and the role filter. The helper leaves typing (the search box included) and modifiers alone.
+      // Stage shortcuts leave typing (the search box included) and browser modifiers alone.
       const hot = stageHotkey(e, { tag: t.tagName, editable: t.isContentEditable, modal: modal !== null });
       if (hot) {
+        if (hot.action === 'tree') {
+          const candidate = t.closest<HTMLElement>('[data-tree-candidate]')?.dataset.treeCandidate ?? hl;
+          if (tab !== 'coach' || step?.kind !== 'pick' || actor !== 'home' || !recs.some((r) => r.champ === candidate)) return;
+          e.preventDefault();
+          setTreeCandidate(candidate);
+          return;
+        }
         e.preventDefault();
         if (hot.action === 'lock') lockCall(hot.slot);
         else if (hot.action === 'role') setRole(hot.role);
@@ -340,7 +360,7 @@ function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSerie
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, modal, proofOpen, stepNext, dismissConflict]);
+  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, modal, proofOpen, stepNext, dismissConflict, treeCandidate, tab, step, actor, recs]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
   const imported = series.away.source;
@@ -497,6 +517,10 @@ function Desk({ store, proofOpen, onProof }: { store: ReturnType<typeof useSerie
             onSimulate={onSimulate}
             onUndoSim={undoSim}
             onLock={lock}
+            highlight={hl}
+            treeCandidate={treeCandidate}
+            onTree={setTreeCandidate}
+            onForkReply={forkReply}
             onSaveBranch={(label) => run((s) => saveBranch(s, label), 'Branch saved')}
             onLoadBranch={(id) => run((s) => loadBranch(s, id), 'Branch loaded')}
             onDeleteBranch={(id) => run((s) => deleteBranch(s, id))}

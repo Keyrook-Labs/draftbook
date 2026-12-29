@@ -70,12 +70,14 @@ function lockedAfter(series: Series, gi: number, team: TeamKey, picks: TeamPicks
 }
 
 function teamCost(series: Series, gi: number, team: TeamKey, before: TeamPicks, after: TeamPicks): TeamCost {
-  const then = lockedAfter(series, gi, team, before);
-  const now = lockedAfter(series, gi, team, after);
+  return costOfLocks(series, team, lockedAfter(series, gi, team, before), lockedAfter(series, gi, team, after));
+}
+
+function costOfLocks(series: Series, team: TeamKey, then: ReadonlySet<string>, now: ReadonlySet<string>): TeamCost {
   const entries = teamProfile(series, team).roster.flatMap((p) => p.pool.map((e) => ({ role: p.role, champ: e.champ, tier: e.tier })));
   const core = entries.filter((e) => e.tier !== 'Pocket');
   const burned = (e: { champ: string }) => !then.has(e.champ) && now.has(e.champ);
-  const depth = (locked: Set<string>) =>
+  const depth = (locked: ReadonlySet<string>) =>
     Object.fromEntries(ROLES.map((r) => [r, core.filter((e) => e.role === r && !locked.has(e.champ)).length])) as Depth;
   const scouted = ROLES.filter((r) => core.some((e) => e.role === r));
   const depthBefore = depth(then);
@@ -185,6 +187,19 @@ export interface LineCost {
   nextGame: number | null;
   home: TeamCost;
   away: TeamCost;
+}
+
+/** Added locks from a forecast, including all recorded picks before each target game. */
+export function forecastPoolCost(before: Series, after: Series): LineCost[] {
+  if (before.mode === 'standard') return [];
+  const cost = (gi: number, team: TeamKey) => costOfLocks(
+    before, team, new Set(fearlessLocks(before, gi, team).keys()), new Set(fearlessLocks(after, gi, team).keys()),
+  );
+  return before.games.slice(before.active + 1).map(({ n }) => ({
+    nextGame: n,
+    home: cost(n - 1, 'home'),
+    away: cost(n - 1, 'away'),
+  }));
 }
 
 /** What a saved branch's picks cost after its game, against the locks from the games before it. */

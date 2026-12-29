@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -33,6 +34,10 @@ function coach(series: Series, tab: 'coach' | 'plan' = 'coach') {
       onSimulate: noop,
       onUndoSim: noop,
       onLock: noop,
+      highlight: null,
+      treeCandidate: null,
+      onTree: noop,
+      onForkReply: () => null,
       onSaveBranch: noop,
       onLoadBranch: noop,
       onDeleteBranch: noop,
@@ -110,6 +115,16 @@ describe('draft coach cards', () => {
 
   it('keeps reply strips out of ban cards', () => {
     expect(coach(buildPreset('sandbox-bo5')).html).not.toContain('rec-reply');
+  });
+
+  it('keeps tree controls beside the lock buttons and reserves one bounded dialog above the desk', () => {
+    const { html, cards } = coach(demoMidSeries());
+    expect(html.match(/class="tree-trigger"/g)).toHaveLength(5);
+    expect(cards.every((card) => !card.includes('tree-trigger'))).toBe(true);
+    expect(html).not.toContain('<dialog');
+    const css = readFileSync(new URL('../styles/app.css', import.meta.url), 'utf8');
+    expect(css).toMatch(/\.desk \{[^}]*min-width: 1280px; min-height: 800px;[^}]*overflow: hidden/);
+    expect(css).toMatch(/\.tree-dialog \{[^}]*position: fixed;[^}]*max-height: calc\(100dvh - 32px\)/);
   });
 });
 

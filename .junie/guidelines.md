@@ -8,13 +8,14 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
   - `types.ts`: plain serialisable domain types. A whole series must round-trip through JSON.
   - `flex.ts`: which lanes each pick can still play (bipartite matching over `champion.roles`), flex seating (`seatPick`), the Pick Phase 1 concealment score and the counter-draft call (`flexCounterAlert`; `macro.ts` `opponentFlexAlert` gathers its inputs). `draft.ts` seats every pick through it.
   - `seriesSim.ts`: Sim to G5. Plays every unfinished game with `autoFill` and reverts in one step. The desk keeps it a read-only preview (`sameDrafts`), and persistence, sharing and exports use the coach's own `draft` from `state.ts`, never the simulated series.
-  - `hotkeys.ts`: what `1`–`5`, `/` and `Shift`+`1`–`5` do, given focus and modifiers. Change their suppression rules here, with tests, not inline in `App.tsx`.
+  - `hotkeys.ts`: what `T`, `1`–`5`, `/` and `Shift`+`1`–`5` do, given focus and modifiers. Change their suppression rules here, with tests, not inline in `App.tsx`.
   - `seriesReport.ts`: Markdown coaching report. Pass every imported or typed string through `mdSafe`, and never start a line with one. The DOM side of the download is `src/components/download.ts`.
   - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks and lock provenance, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules). No command may leave a series that `fromJSON` would reject: check `fearlessConflicts` and throw `FearlessConflictError` (shown as a notice, not a toast).
   - Never discard drafted data. A command that would drop a drafted game or a recorded result throws `RefusalError`, shown as the same notice: `setFormat` refuses Bo5 → Bo3 while G4 or G5 holds anything.
   - Undo restores exactly the state before the last lock: `undo(act(s, x))` equals `s`, including roles the coach moved by hand. `rolesBefore` records a lineup only when replaying the draft cannot rebuild it.
   - `macro.ts`: damage split, spikes, objective radar (`OBJECTIVES` holds its Season 2026 windows: the desk, stage sheet and report all read timings from it), cohesion, pool status, pinch bans, recommendations, Step/Play out, `tacticalCallout` (pool hover card) and `seriesAttrition` (Bo5 lockout matrix).
   - `importer.ts`: Pro CSV and GRID-style JSON → opponent `TeamProfile`. A log that declares itself synthetic (`# Synthetic …` comment, `synthetic: true`) keeps that in `source.label`, which the sheet, report and brief print. A single series marked `fearless: true` is tiered by pick order. Both one-click samples are synthetic, use fictional teams, and the Bo5 must stay legal under Hard Fearless.
+  - `lookahead.ts`: the bounded counter-reply preview and tree. Visit only the top two first replies for the selected candidate and replay its exact slots before saving a branch.
   - `branchDiff.ts`: side-by-side branch comparator (`compareBranches`) and the one-click comparison pair.
   - `brief.ts`: Discord Markdown series brief. Keep it under 2,000 characters and pass imported text through `discordSafe`.
   - `turnClock.ts`: 30-second turn clock. No timers or `Date.now` here; the UI passes elapsed time to `tickClock`.
@@ -39,10 +40,10 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 ## Testing
 
 ```bash
-npm run typecheck && npm test && npm run build && npm run build:pages
+npm run typecheck && npm run build && npm run build:pages && npm test
 ```
 
-- `npm test` runs 199 tests as of v3.0: 182 engine, 2 stage sheet, 6 coach cards, 3 report export, 3 match-log views, 3 license bundle.
+- `npm test` runs the offline suite. Run it again with `STL_DATA_DIR` pointing to a local GRID clone for live corpus checks and all eight license guards.
 - Engine tests live in `src/engine/draft.test.ts` (node environment). Add them there for every behaviour change, including malformed-input cases. Behaviour tests that need a mid-draft board use `midBoard()`, so they do not move when the coach's ranking does. `src/components/sheet.test.ts` server-renders the stage sheet, `src/components/coach.test.ts` the Draft Coach cards, `src/components/scout.test.ts` the Scout tab and sheet after an import, and `src/components/export.test.ts` covers the report download and its buttons, which keeps React and the DOM out of `src/engine/`.
 - Visual checks: `?demo=mid` loads a deterministic mid-draft G3. Verify the board, Scout (before and after each one-click log), Branches & Plan, the Import / Export modal and the stage sheet at 1280×800 with zero overflow and zero console errors.
 - Run configurations for WebStorm / IntelliJ are in `.idea/runConfigurations/` (Dev Server, Run Tests, Build Pages).

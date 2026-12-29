@@ -1,0 +1,170 @@
+import { useEffect, useRef, useState } from 'react';
+import { ArrowRight, GitBranch, X } from 'lucide-react';
+import { champ } from '../data/champions';
+import type { CounterReplyTree, ForecastAction } from '../engine/lookahead';
+import type { TeamCost } from '../engine/poolCost';
+import { Emblem } from './Glyphs';
+
+const points = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(1)}`;
+const mood = (value: number) => value < 0 ? 'neg' : value > 0 ? 'pos' : 'muted';
+
+function Moves({ actions }: { actions: ForecastAction[] }) {
+  return (
+    <span className="tree-moves">
+      {actions.map((action) => (
+        <span className="tree-move" key={action.slot}>
+          <span className="mono muted">{action.slot}</span>
+          <b>{champ(action.champ).name}</b>
+          <span className="mono muted">{action.kind === 'ban' ? [action.role, 'BAN'].filter(Boolean).join(' · ') : action.role ?? 'FLEX'}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function PoolImpact({ team, tag }: { team: TeamCost; tag: string }) {
+  const names = team.lost.map(({ champ: id, role }) => `${champ(id).name} (${role})`).join(', ');
+  return (
+    <span className="tree-pool-team" title={names || 'No additional Signature or Comfort picks locked'}>
+      <b>{tag}</b> <span className={team.lost.length ? 'c-gold' : 'muted'}>{team.lost.length ? `−${team.lost.length}` : '0'} core</span>
+      <span>H {team.hBefore === null ? '—' : `${team.hBefore} → ${team.hAfter}`}</span>
+    </span>
+  );
+}
+
+interface Props {
+  tree: CounterReplyTree;
+  home: string;
+  away: string;
+  branchesFull: boolean;
+  onClose: () => void;
+  onFork: (rank: number) => void;
+}
+
+export function CounterReplyDialog({ tree, home, away, branchesFull, onClose, onFork }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [rank, setRank] = useState(1);
+  const line = tree.lines.find((x) => x.rank === rank);
+  const game = tree.start.n;
+  useEffect(() => {
+    const el = dialog.current!;
+    const previous = document.activeElement;
+    el.showModal();
+    return () => {
+      el.close();
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true });
+    };
+  }, []);
+
+  return (
+    <dialog
+      ref={dialog}
+      className="tree-dialog"
+      aria-labelledby="tree-title"
+      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="tree-body">
+        <header className="tree-head">
+          <div>
+            <span className="tree-kicker">G{game} · {home} draft coach</span>
+            <h2 id="tree-title">2-Ply Counter-Reply Tree</h2>
+          </div>
+          <button type="button" className="tbtn tree-close" aria-label="Close 2-Ply Tree" onClick={onClose}>
+            <X size={14} /> <kbd>Esc</kbd>
+          </button>
+        </header>
+        <section className="tree-root" aria-label="Candidate lock">
+          <Emblem id={tree.lock.champ} size={28} />
+          <div>
+            <span className="tree-kicker">Our lock</span>
+            <Moves actions={[tree.lock]} />
+          </div>
+          {tree.followThrough.length > 0 && (
+            <div className="tree-follow">
+              <span className="tree-kicker">Allied follow-through</span>
+              <Moves actions={tree.followThrough} />
+            </div>
+          )}
+          <div className="tree-root-edge">
+            <span className="tree-kicker">Edge before reply</span>
+            <b>{points(tree.beforeReplyEdge)}</b>
+          </div>
+        </section>
+        {line ? (
+          <>
+            <div className="tree-columns">
+              <section aria-label={`${away} ranked replies`}>
+                <h3>{away} · Likely replies</h3>
+                <div className="tree-options" role="group" aria-label="Select opponent reply">
+                  {tree.lines.map((item) => (
+                    <button
+                      type="button"
+                      key={item.rank}
+                      className="tree-option"
+                      aria-pressed={rank === item.rank}
+                      onClick={() => setRank(item.rank)}
+                    >
+                      <span className="tree-option-head">
+                        <span>#{item.rank} {item.replies[0].kind === 'ban' ? 'Ban line' : 'Pick line'}</span>
+                        <b className={mood(item.netSwing)}>{points(item.netSwing)} pts</b>
+                      </span>
+                      <Moves actions={item.replies} />
+                      {item.threat && (
+                        <span className={item.threat.counters.length ? 'tree-threat c-gold' : 'tree-threat muted'}>
+                          {item.threat.counters.length
+                            ? `${champ(item.threat.action.champ).name} counters ${item.threat.counters.map((id) => champ(id).name).join(', ')}`
+                            : item.threat.action.kind === 'ban' ? 'Ban pressure' : `${item.threat.tag ?? 'Draft'} threat`}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </section>
+              <section className="tree-answer" aria-label={`G${game} counter-answer for reply ${rank}`}>
+                <h3>G{game} · Our counter-answer</h3>
+                <div aria-live="polite">
+                  {line.answer ? <Moves actions={[line.answer]} /> :
+                    <p>{line.outcome === 'final' ? 'Enemy reply closes the draft. No allied pick remains.' : 'No legal continuation remains.'}</p>}
+                  {line.bridge.length > 0 && (
+                    <div className="tree-bridge">
+                      <span className="tree-kicker">Intervening slots</span>
+                      <Moves actions={line.bridge} />
+                    </div>
+                  )}
+                  <div className="tree-edge-path">
+                    <span>After reply <b>{points(line.afterReplyEdge)}</b></span>
+                    {(line.answer || line.bridge.length > 0) && (
+                      <><ArrowRight size={12} /><span>{line.answer ? 'After answer' : 'End of line'} <b>{points(line.afterAnswerEdge)}</b></span></>
+                    )}
+                  </div>
+                  <div className="tree-ledger" aria-label="Fearless pool cost">
+                    <span className="tree-kicker">Fearless pool cost</span>
+                    {line.poolCost.length ? (
+                      <>
+                        {line.poolCost.map((cost) => (
+                          <div className="tree-pool-row" key={cost.nextGame}>
+                            <b>G{cost.nextGame}</b> <PoolImpact team={cost.home} tag={home} /> <PoolImpact team={cost.away} tag={away} />
+                          </div>
+                        ))}
+                        <p>Added Signature / Comfort locks and entropy from this line. Later games use recorded picks.</p>
+                      </>
+                    ) : <p>{tree.mode === 'standard' ? 'Standard draft carries no locks.' : `G${game} is the last game. No pool cost carries forward.`}</p>}
+                  </div>
+                </div>
+              </section>
+            </div>
+            <footer className="tree-footer">
+              <span className="muted">{branchesFull ? 'Branches are full. Delete a snapshot to free a slot.' : 'Edge is from our side. The selected line saves as a branch.'}</span>
+              <button type="button" className="tbtn primary" disabled={branchesFull} onClick={() => onFork(rank)}>
+                <GitBranch size={14} /> Fork 2-Ply Line → Branches
+              </button>
+            </footer>
+          </>
+        ) : (
+          <p className="tree-empty">{tree.stop === 'final' ? 'This lock closes the draft.' : 'No legal enemy reply is available.'}</p>
+        )}
+      </div>
+    </dialog>
+  );
+}

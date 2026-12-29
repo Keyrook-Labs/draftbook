@@ -274,7 +274,7 @@ function sameDraft(b: Branch, g: GameDraft): boolean {
 }
 
 /** Save `line`'s active draft as a branch of `series`, reusing an identical one. */
-function keep(series: Series, line: Series, label: string): { series: Series; id: string } {
+export function saveLineBranch(series: Series, line: Series, label: string): { series: Series; id: string } {
   const existing = series.branches.find((b) => sameDraft(b, activeGame(line)));
   if (existing) return { series, id: existing.id };
   const { branches } = saveBranch({ ...line, branches: series.branches }, label);
@@ -302,8 +302,8 @@ export function saveComparisonPair(series: Series): ComparisonPair {
     lone && lone.game === main.n && lone.blueTeam === main.blueTeam && lone.actions.some((id, i) => id !== main.actions[i]) ? lone : null;
   const alt = rival ? null : alternateLine(line, activeGame(series).actions.length);
   const other = rival ? asGame(rival) : activeGame(alt!);
-  const a = keep(series, line, pickLabel(main, other));
+  const a = saveLineBranch(series, line, pickLabel(main, other));
   if (!alt) return { series: a.series, a: a.id, b: rival!.id };
-  const b = keep(a.series, alt, pickLabel(other, main));
+  const b = saveLineBranch(a.series, alt, pickLabel(other, main));
   return { series: b.series, a: a.id, b: b.id };
 }

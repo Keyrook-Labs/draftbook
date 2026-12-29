@@ -34,6 +34,7 @@ export type StageHotkey =
   /** Lock coach recommendation `slot` (0 is the #1 call). */
   | { action: 'lock'; slot: number }
   | { action: 'search' }
+  | { action: 'tree' }
   | { action: 'role'; role: Role | null };
 
 /** How many ranked calls the coach lists, and so how many have a hotkey. */
@@ -57,6 +58,7 @@ export function stageHotkey(press: KeyPress, focus: KeyFocus = {}): StageHotkey 
   if (focus.modal || isTyping(focus)) return null;
   if (press.ctrlKey || press.metaKey || press.altKey || press.isComposing) return null;
   if (press.key === '/') return { action: 'search' };
+  if (!press.repeat && !press.shiftKey && press.key.toLowerCase() === 't') return { action: 'tree' };
   const digit = digitOf(press);
   if (digit === null || digit > COACH_SLOTS) return null;
   if (digit === 0) return { action: 'role', role: null };

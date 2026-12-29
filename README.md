@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.2.0
+# DRAFTBOOK v3.3.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
@@ -38,6 +38,14 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## New in v3.3.0 · LoL Wave 14
+
+- **Interactive 2-Ply Counter-Reply Tree.** Click **2-Ply Tree** on any ranked home pick, or press `T` on the highlighted recommendation. The fixed dialog shows the two highest-ranked enemy lines, lane roles, counter-threats and signed draft-edge swings. It re-ranks the second slot of a double pick and follows the real draft order to our next pick when one remains. The selected line shows its added Signature/Comfort locks and pool entropy for Game 4 and Game 5 where applicable.
+- **Fork 2-Ply Line → Branches.** Select a reply and fork it to save the exact forecast as a named branch in the active game. Fork the other reply to see both lines in **Branches & Plan** and compare edge now against what each line burns for later games. The live draft stays on the board.
+- **JetBrains workflow case study.** Prompts, caught bugs, decisions and the repeatable WebStorm verification loop are in [AI_SHOWCASE.md](AI_SHOWCASE.md).
+
+Try the default Apex Game 3 preset at BP1 for a double reply and our BP2 counter-answer. In `?demo=mid`, the projected RP5 reply closes Game 3, so the tree shows the final edge and the G4/G5 cost.
 
 ## New in v3.2.0
 
@@ -154,9 +162,10 @@ For demos and visual checks, open the app with **`?demo=mid`** (for example `htt
 | `Shift`+`1`–`5` / `0` | Filter Top / Jgl / Mid / Bot / Sup / all |
 | `← →` `↑ ↓` | Move the highlighted champion |
 | `Enter` | Lock the highlighted champion (the coach's #1 unless you moved it) into the active slot. A focused button, tab or dropdown keeps its own `Enter` |
+| `T` | Open the 2-Ply Tree for the highlighted or focused Draft Coach pick |
 | `N` | Step: lock Draftbook's #1 recommendation |
 | `Z` | Undo one draft step, or a whole simulation |
-| `Esc` | Clear search, cancel a pending role swap and dismiss the hover card |
+| `Esc` | Close the 2-Ply Tree or clear search and pending role swaps on the desk |
 
 `1`–`5`, `/`, `Shift`+`1`–`5` and `0` are ignored while you type in a field or while Import / Export is open. `Tab` moves focus between controls. Mouse clicks do not leave focus on a button, so `Enter` after a click still locks the highlighted champion.
 
@@ -171,6 +180,7 @@ src/
                        tactical callout, series attrition
   engine/importer.ts   Pro CSV + GRID-style JSON → opponent scouting profile
   engine/branchDiff.ts Side-by-side branch comparator and the one-click alternate line
+  engine/lookahead.ts  Bounded 2-ply reply tree and branch forks
   engine/brief.ts      Discord Markdown series brief
   engine/seriesReport.ts  Markdown coaching report for the series and its file name
   engine/turnClock.ts  30-second turn clock (time is passed in, so it is deterministic)
@@ -182,7 +192,7 @@ src/
   engine/seriesSim.ts  Sim to G5: every unfinished game drafted with the coach's #1, and its one-step undo
   engine/hotkeys.ts    What 1–5, / and Shift+1–5 do, given focus and modifiers
   engine/draft.test.ts Vitest engine suite (196 tests)
-  grid-license.test.ts Automated GRID license boundary check (7 tests: 0 raw GRID data in src/ or docs/)
+  grid-license.test.ts Eight GRID license checks across source and build outputs
   grid-scripts.test.ts Backtest & exporter verification + live corpus benchmark cross-check (18 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets

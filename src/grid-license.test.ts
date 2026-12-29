@@ -11,7 +11,7 @@ import { SAMPLE_GRID_JSON, SAMPLE_PRO_CSV, importMatchData, parseProCsv } from '
 /**
  * GRID license compliance (stl-hackathon-2026-grid-starter LICENSE.md §3a):
  * no GRID file, extract or export in this repository, and nothing but fictional
- * teams and players in the app's data and in the site built into docs/.
+ * teams and players in the app's data and in both build outputs.
  * With a local clone of the data, the last block also checks every real name.
  */
 
@@ -38,7 +38,8 @@ const DATA_FILE =
   /\.(zst|jsonl|parquet|sqlite3?|duckdb)$|(^|\/)(games|rosters|teams|players|characters|tournaments|series)\.csv$|(^|\/)\.cache\/|grid-scouting\.json$|stl-hackathon-2026-grid-starter|stl-grid-data/i;
 
 /** The app's data and the built site. */
-const SHIPPED = [...walk('src/data'), 'src/components/ProofModal.tsx', ...walk('docs').filter((f) => /\.(js|css|html|txt|json)$/.test(f))];
+const BUILT = ['docs', 'dist'].flatMap(walk);
+const SHIPPED = [...walk('src/data'), 'src/components/ProofModal.tsx', ...BUILT.filter((f) => /\.(js|css|html|txt|json)$/.test(f))];
 
 /** Quoted values, split on the separators a CSV or list would use. */
 function values(source: string): string[] {
@@ -72,8 +73,8 @@ describe('GRID license: nothing from the data in this repository', () => {
     expect(files.filter((f) => DATA_FILE.test(f))).toEqual([]);
   });
 
-  it('has no data file in src/, public/, scripts/ or the built docs/', () => {
-    const files = ['src', 'public', 'scripts', 'docs', 'docs_dev'].flatMap(walk);
+  it('has no data file in src/, public/, scripts/ or either build output', () => {
+    const files = [...BUILT, ...['src', 'public', 'scripts', 'docs_dev'].flatMap(walk)];
     expect(files.filter((f) => DATA_FILE.test(f) || /\.csv$/i.test(f))).toEqual([]);
   });
 
@@ -88,7 +89,7 @@ describe('GRID license: nothing from the data in this repository', () => {
   });
 
   it('ships no GRID identifiers or export files in the built site', () => {
-    for (const file of walk('docs').filter((f) => /\.(js|css|html)$/.test(f))) {
+    for (const file of BUILT.filter((f) => /\.(js|css|html)$/.test(f))) {
       const text = read(file);
       // Champion and game ids in GRID tables are UUIDs; the app has none of its own.
       expect(text, file).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
