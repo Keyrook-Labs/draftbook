@@ -6,3 +6,14 @@ dist
 # JetBrains: share run configurations only
 .idea/*
 !.idea/runConfigurations/
+
+# Licensed GRID data and anything built from it. Never commit (see the data LICENSE.md).
+.cache/
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+*.parquet
+*.sqlite
+*.sqlite3
+*.duckdb
+*-grid-scouting.json

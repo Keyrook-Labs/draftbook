@@ -405,7 +405,7 @@ button:disabled { cursor: not-allowed; }
 .pool-stats b { color: var(--ivory); font: 600 10.5px/1 var(--f-mono); }
 .pool-stats .c-gold { margin-left: 8px; }
 
-.grid { display: grid; grid-template-columns: repeat(15, 1fr); grid-auto-rows: 47px; gap: 3px; height: calc(47px * 5 + 3px * 4); align-content: start; }
+.grid { display: grid; grid-template-columns: repeat(15, 1fr); grid-auto-rows: 45px; gap: 3px; height: calc(45px * 5 + 3px * 4); align-content: start; }
 .tile {
   --a1: #171C27; --a2: #10141C; --metal: #ECEFF4;
   position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px;
@@ -493,13 +493,16 @@ button:disabled { cursor: not-allowed; }
 .alert .more { color: var(--ivory-3); font: 500 9.5px/1 var(--f-mono); flex: none; }
 .bench-body { min-height: 0; overflow: hidden; padding: 8px 11px; }
 
-.coach { display: grid; grid-template-columns: 1.4fr 1fr 1fr; gap: 14px; height: 100%; }
+.coach { display: grid; grid-template-columns: 1.52fr 1fr 1fr; gap: 10px; height: 100%; }
+.coach .col + .col { padding-left: 10px; }
+.coach .panel-h { gap: 6px; }
+.coach .col:first-of-type .panel-h { margin-bottom: 5px; }
 .panel-h { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 7px; min-width: 0; }
 .panel-h .t { font: 600 13px/1.1 var(--f-ui); letter-spacing: -0.005em; color: var(--ivory); white-space: nowrap; flex: none; }
 .col { min-width: 0; display: flex; flex-direction: column; }
 .col + .col { border-left: 1px solid var(--hair); padding-left: 14px; }
 
-.recs { display: flex; flex-direction: column; gap: 3px; }
+.recs { display: flex; flex-direction: column; gap: 2px; }
 .rec {
   display: grid; align-items: center; text-align: left;
   padding: 5px 7px; border: 1px solid var(--hair); border-radius: var(--r);
@@ -507,9 +510,20 @@ button:disabled { cursor: not-allowed; }
 }
 .rec:hover { border-color: var(--ivory-3); background: linear-gradient(100deg, #1C2436 0%, #121825 100%); }
 .rec:first-child { border-color: rgba(45, 212, 168, 0.35); background: linear-gradient(100deg, rgba(45, 212, 168, 0.10) 0%, #141B28 45%, #10151F 100%); }
-/* #1 is a full card; #2–#5 are one line each, which leaves #1 room for every reason. */
-.rec.lead { grid-template-columns: 14px 26px minmax(0, 1fr) auto; gap: 3px 8px; }
-.rec.alt { grid-template-columns: 14px 18px auto minmax(0, 1fr) auto; gap: 6px; padding-top: 3px; padding-bottom: 3px; }
+/* #1 is a full card; #2–#5 are compact, which leaves #1 room for every reason.
+   Every card carries its pool-cost line under the champion name. */
+.rec.lead { grid-template-columns: 14px 26px minmax(0, 1fr) auto; column-gap: 8px; row-gap: 1px; padding-top: 4px; padding-bottom: 4px; }
+.rec.alt { grid-template-columns: 14px 18px auto minmax(0, 1fr) auto; column-gap: 6px; row-gap: 0; padding-top: 2px; padding-bottom: 2px; }
+.rec > .rk, .rec > svg.emb { grid-row: 1 / 3; }
+.rec .cost { grid-column: 3 / -1; min-width: 0; display: flex; justify-content: space-between; gap: 6px; font: 500 8.5px/10px var(--f-mono); letter-spacing: -0.01em; color: var(--ivory-2); white-space: nowrap; }
+.rec.alt[data-split] .cost { grid-column: 3 / 5; }
+.rec .cost .txt { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rec .cost .pay { color: var(--gold-hi); }
+.rec .cost .good { color: var(--mint); }
+.rec .cost .h { flex: none; font-weight: 600; }
+.rec .now { grid-column: 5; grid-row: 2; font: 500 8px/10px var(--f-mono); color: var(--ivory-3); text-align: right; }
+.rec.alt .sc { grid-column: 5; grid-row: 1; }
+.rec.alt:not([data-split]) .sc { grid-row: 1 / 3; }
 /* Stage hotkey: press 1–5 to lock. */
 .rec .rk {
   width: 14px; height: 16px; display: grid; place-items: center; padding: 0;
@@ -517,25 +531,25 @@ button:disabled { cursor: not-allowed; }
   border: 1px solid var(--hair-2); border-bottom-width: 2px; border-radius: 2px;
   background: linear-gradient(180deg, #1C2434, #111724); box-shadow: var(--spec);
 }
-.rec .nm { font: 700 16px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+.rec .nm { min-width: 0; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font: 700 16px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.02em; white-space: nowrap; }
+.rec .nm .split { font: 500 8.5px/1 var(--f-mono); letter-spacing: 0.02em; color: var(--ivory-3); }
 .rec.alt .nm { font-size: 13.5px; }
 .rec .nm small { font: 500 9px/1 var(--f-mono); color: var(--ivory-3); margin-left: 6px; letter-spacing: 0.04em; }
 .rec .why { font: 400 9.5px/1.3 var(--f-ui); color: var(--ivory-2); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* The signed reasons behind the #1 score. They wrap, and are never cut. */
-.rec .breakdown { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 2px 3px; }
-.rec .breakdown > span { padding: 0 3px; border: 1px solid var(--hair); border-radius: 2px; background: rgba(255, 255, 255, 0.03); font: 400 9.5px/12px var(--f-ui); color: var(--ivory-2); }
+.rec .breakdown { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 1px 3px; margin-top: 2px; }
+.rec .breakdown > span { padding: 0 3px; border: 1px solid var(--hair); border-radius: 2px; background: rgba(255, 255, 255, 0.03); font: 400 9.5px/11px var(--f-ui); color: var(--ivory-2); }
 .rec .why b, .rec .breakdown b { font: 500 9px var(--f-mono); }
 .rec .why.flexwhy, .rec .breakdown > .flexwhy { color: var(--ivory); font-weight: 500; }
 .rec .sc { font: 600 14px/1 var(--f-mono); color: var(--mint); text-align: right; }
-.rec .sc small { display: block; font: 500 8px/1 var(--f-mono); color: var(--ivory-3); margin-top: 3px; letter-spacing: 0.08em; }
 .empty-note { color: var(--ivory-3); padding: 12px 0; font-size: 11.5px; }
 
 /* Counter-draft call while the opponent hides a lane: dashed, like a flex pill. */
-.coach.alerted { grid-template-rows: auto minmax(0, 1fr); row-gap: 6px; }
-.coach.alerted .rec.lead { padding-top: 4px; padding-bottom: 4px; }
-.coach.alerted .rec.alt { padding-top: 2px; padding-bottom: 2px; }
+.coach.alerted { grid-template-rows: auto minmax(0, 1fr); row-gap: 5px; }
+.coach.alerted .rec.lead { padding-top: 3px; padding-bottom: 3px; }
+.coach.alerted .rec.alt { padding-top: 1px; padding-bottom: 1px; }
 .flexcall {
-  grid-column: 1 / -1; min-width: 0; height: 22px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
+  grid-column: 1 / -1; min-width: 0; height: 20px; display: flex; align-items: center; gap: 8px; padding: 0 8px;
   border: 1px dashed rgba(200, 155, 60, 0.6); border-radius: var(--r);
   background: linear-gradient(90deg, var(--gold-tint), rgba(200, 155, 60, 0.04) 70%, transparent);
   font: 500 10.5px/1.2 var(--f-ui); color: var(--ivory-2); white-space: nowrap;
@@ -834,7 +848,9 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .cmp-head { align-items: center; margin: 0; }
 .cmp-head .label { flex: 1; min-width: 0; }
 .cmp-score { display: grid; grid-template-columns: minmax(0, 1fr) 128px minmax(0, 1fr); gap: 5px; }
-.cmp-line { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; padding: 6px 7px; }
+.cmp-line { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; column-gap: 8px; row-gap: 4px; align-items: center; padding: 5px 7px; }
+.cmp-cost { grid-column: 1 / -1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; overflow: hidden; font: 600 9px/11px var(--f-mono); white-space: nowrap; }
+.cmp-cost b { color: var(--ivory-3); font-weight: 600; }
 .cmp-tag {
   display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 2px;
   font: 700 12px/1 var(--f-display); color: var(--obsidian); background: linear-gradient(180deg, #FFFFFF, #C9D0DB); box-shadow: var(--spec);
@@ -854,6 +870,7 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .cmp-delta { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; }
 .cmp-delta .k { font: 500 9px/1 var(--f-mono); color: var(--ivory-2); white-space: nowrap; }
 .cmp-delta b { font: 600 17px/1 var(--f-mono); }
+.cmp-delta .dh { font: 500 8.5px/1 var(--f-mono); color: var(--ivory-2); white-space: nowrap; }
 .cmp-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1.08fr 0.86fr 1.06fr; gap: 5px; }
 .cmp-card { min-width: 0; min-height: 0; padding: 7px 8px 6px; display: flex; flex-direction: column; overflow: hidden; }
 .cmp-card .panel-h { margin-bottom: 5px; }

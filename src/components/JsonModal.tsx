@@ -1,5 +1,5 @@
-import { Copy, Database, Download, FileSpreadsheet, Upload, X } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { Copy, Database, Download, FileSpreadsheet, FolderOpen, Upload, X } from 'lucide-react';
+import { useMemo, useRef, useState } from 'react';
 import { champ } from '../data/champions';
 import { fromJSON, toJSON } from '../engine/draft';
 import { CSV_COLUMNS, SAMPLE_GRID_JSON, SAMPLE_PRO_CSV, importMatchData, isSyntheticSource, type ImportResult } from '../engine/importer';
@@ -140,11 +140,12 @@ function MatchImport({ series, onScout }: Pick<Props, 'series' | 'onScout'>) {
   }, [text]);
   const res = parsed && 'ok' in parsed ? parsed.ok : null;
   const synthetic = !!res?.profile.source && isSyntheticSource(res.profile.source);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   return (
     <>
       <p className="muted" style={{ margin: 0 }}>
-        Load a sample or paste the scouted team&apos;s log. CSV, one row per game: <code className="code">{CSV_COLUMNS.join(',')}</code>, picks in TOP|JGL|MID|BOT|SUP order (optionally <code className="code">Handle:Champion</code>). GRID-style JSON: games → teams → players → character, bans from draftActions; mark one Fearless series <code className="code">fearless: true</code> to tier by pick order. Parsing runs locally, replaces {series.away.tag} as the opponent and leaves the draft untouched.
+        Load a sample, open a file or paste the scouted team&apos;s log. CSV, one row per game: <code className="code">{CSV_COLUMNS.join(',')}</code>, picks in TOP|JGL|MID|BOT|SUP order (optionally <code className="code">Handle:Champion</code>). GRID-style JSON: games → teams → players → character, bans from draftActions; mark one Fearless series <code className="code">fearless: true</code> to tier by pick order. Parsing runs locally, replaces {series.away.tag} as the opponent and leaves the draft untouched.
       </p>
       <div className="imp">
         <div className="imp-in">
@@ -158,6 +159,26 @@ function MatchImport({ series, onScout }: Pick<Props, 'series' | 'onScout'>) {
                 </span>
               </button>
             ))}
+            <button className="sample" onClick={() => fileRef.current?.click()}>
+              <FolderOpen size={15} />
+              <span>
+                <b>Open Log File</b>
+                <small>Pro CSV or GRID JSON from disk, such as a local <code>grid:export</code> file</small>
+              </span>
+            </button>
+            {/* Read in the browser: the file never leaves this machine. */}
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".json,.csv,application/json,text/csv"
+              hidden
+              aria-label="Match log file"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (file) void file.text().then(setText);
+              }}
+            />
           </div>
           <textarea
             className="field"
@@ -223,6 +244,7 @@ function Preview({ parsed }: { parsed: { ok: ImportResult } | { err: string } | 
         {(['blue', 'red'] as const).map((s) => (
           <div key={s}>
             <span className={`label ${s === 'blue' ? 'c-blue' : 'c-red'}`}>P1 bans on {s}</span>
+            {p.bans[s].length === 0 && <div className="imp-kv muted">Not in the log</div>}
             {p.bans[s].slice(0, 3).map((b) => (
               <div key={b.champ} className="imp-kv">
                 <span>{champ(b.champ).name}</span>

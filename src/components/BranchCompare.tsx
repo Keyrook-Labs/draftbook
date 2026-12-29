@@ -3,6 +3,7 @@ import { champ } from '../data/champions';
 import { COMFORT_FLOOR, compareBranches, type BranchLine, type Burn, type PoolDiff, type TeamDiff } from '../engine/branchDiff';
 import { sideOfTeam } from '../engine/draft';
 import type { PowerWindow } from '../engine/macro';
+import { compareCost, type LineCost, type TeamCost } from '../engine/poolCost';
 import { ROLES, type Branch, type Series, type TeamKey } from '../engine/types';
 
 interface Props {
@@ -32,8 +33,39 @@ export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
   const onBoard = (x: Branch) => x.game === g.n && x.blueTeam === g.blueTeam && x.actions.join() === g.actions.join();
   const sameSides = d.a.blueTeam === d.b.blueTeam;
   const forUs = d.perspective === 'home' ? d.edgeDelta : -d.edgeDelta;
+  const cost = useMemo(() => compareCost(series, a, b, forUs), [series, a, b, forUs]);
+  /** What this line leaves for the next game: comfort picks it burns, then each team's pool entropy. */
+  const costRow = (line: LineCost) => {
+    if (line.nextGame === null) return <span className="cmp-cost muted">{series.mode === 'standard' ? 'Standard draft: nothing carries over' : 'Last game: nothing carries over'}</span>;
+    const teams: TeamCost[] = [line.home, line.away];
+    const title = teams
+      .map((t) => `${tag(t.team)} loses ${t.lost.map((x) => `${champ(x.champ).name} (${x.role})`).join(', ') || 'no comfort pick'} for G${line.nextGame}+; pool entropy ${t.hBefore ?? '—'}% → ${t.hAfter ?? '—'}%`)
+      .join('\n');
+    return (
+      <span className="cmp-cost" title={title}>
+        <span>
+          <b>G{line.nextGame} COST</b>
+          {teams.map((t) => (
+            <span key={t.team} className={sideCls(t.team)}>
+              {' '}
+              {tag(t.team)} {t.lost.length ? `−${t.lost.length}` : '0'}
+            </span>
+          ))}
+        </span>
+        <span>
+          <b>POOL H</b>
+          {teams.map((t, i) => (
+            <span key={t.team} className={sideCls(t.team)}>
+              {i ? ' · ' : ' '}
+              {t.hAfter ?? '—'}
+            </span>
+          ))}
+        </span>
+      </span>
+    );
+  };
 
-  const plate = (slot: 0 | 1, branch: Branch, line: BranchLine) => (
+  const plate = (slot: 0 | 1, branch: Branch, line: BranchLine, burn: LineCost) => (
     <div className={`cmp-line ${slot ? 'b' : 'a'}`}>
       <span className="cmp-tag">{slot ? 'B' : 'A'}</span>
       <div className="cmp-id">
@@ -54,6 +86,7 @@ export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
       <button className="tbtn" onClick={() => onLoad(branch.id)} disabled={onBoard(branch)} title={onBoard(branch) ? 'Already on the board' : `Load ${branch.label} into the G${branch.game} draft`}>
         Load
       </button>
+      {costRow(burn)}
     </div>
   );
 
@@ -61,21 +94,27 @@ export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
     <>
       <div className="panel-h cmp-head">
         <span className="t">Compare branches</span>
-        <span className="label">
-          {d.identical ? 'A and B are the same draft' : d.sameStep ? 'Change A or B from the dropdowns' : `Different draft steps: A ${d.a.step}/20, B ${d.b.step}/20`}
+        <span className="label" title="Win now vs burn tomorrow: draft edge today against each team’s pool entropy going into the next game">
+          {d.identical ? 'A and B are the same draft' : d.sameStep ? cost.verdict : `Different draft steps: A ${d.a.step}/20, B ${d.b.step}/20`}
         </span>
         {toggle}
       </div>
 
       <div className="cmp-score">
-        {plate(0, a, d.a)}
+        {plate(0, a, d.a, cost.a)}
         <div className="cmp-delta" aria-label={`Draft edge ${signed(d.a.edge)} versus ${signed(d.b.edge)}, change ${signed(d.edgeDelta)}`}>
           <span className="k">
             {sameSides ? 'Blue' : tag(d.perspective)} {signed(d.a.edge)} vs {signed(d.b.edge)}
           </span>
           <b className={forUs > 0 ? 'c-mint' : forUs < 0 ? 'neg' : ''}>→ {signed(d.edgeDelta)}</b>
+          {cost.delta.home !== null && cost.delta.away !== null && cost.a.nextGame !== null && (
+            <span className="dh" title={`Pool entropy going into G${cost.a.nextGame}, B minus A. Higher is better for us, lower is better against them.`}>
+              ΔH {tag('home')} <span className={cost.delta.home > 0 ? 'c-mint' : cost.delta.home < 0 ? 'neg' : ''}>{signed(cost.delta.home)}</span> · {tag('away')}{' '}
+              <span className={cost.delta.away < 0 ? 'c-mint' : cost.delta.away > 0 ? 'neg' : ''}>{signed(cost.delta.away)}</span>
+            </span>
+          )}
         </div>
-        {plate(1, b, d.b)}
+        {plate(1, b, d.b, cost.b)}
       </div>
 
       <div className="cmp-grid">
@@ -241,7 +280,7 @@ function Fallout({ series, a, b, onlyA, onlyB, shared, pools, tag, sideCls }: Fa
       {rows.length > 0 && <table className="cmp-pools">
         <thead>
           <tr>
-            <th>Comfort picks left</th>
+            <th>Scouted picks left</th>
             <th>A</th>
             <th>B</th>
           </tr>
@@ -263,9 +302,9 @@ function Fallout({ series, a, b, onlyA, onlyB, shared, pools, tag, sideCls }: Fa
       </table>}
       <div className="cmp-foot">
         {rows.length === 0
-          ? `Both leave every role pool at ${COMFORT_FLOOR}+ comfort picks`
+          ? `Both leave every role pool at ${COMFORT_FLOOR}+ scouted picks`
           : rows.some(low)
-            ? `Gold: under ${COMFORT_FLOOR} comfort picks left${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more pools differ` : ''}`
+            ? `Gold: under ${COMFORT_FLOOR} scouted picks left${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more pools differ` : ''}`
             : `No pool drops under ${COMFORT_FLOOR}${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more differ` : ''}`}
       </div>
     </>

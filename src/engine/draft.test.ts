@@ -103,7 +103,8 @@ import {
 } from './shareLink';
 import { TIER1_BY_ROLE, cliffCall, cliffDemand, forecastCliff, projectSeries, tier1Cliff, type CliffBoard } from './cliff';
 import { buildSeriesReport, mdSafe, reportFilename } from './seriesReport';
-import { ROLES, type Series, type TeamProfile } from './types';
+import { FULL_DEPTH, compareCost, lineCost, moveCost, poolEntropy, roleEntropy, type Depth } from './poolCost';
+import { ROLES, type Branch, type PoolEntry, type Role, type Series, type TeamProfile } from './types';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 
@@ -2787,5 +2788,156 @@ describe('v3.0.1 adversarial polish guards', () => {
     expect(readFileSync(`${root}src/App.tsx`, 'utf8')).toContain('RIOT_LEGAL_NOTICE');
     expect(readFileSync(`${root}src/components/Sheet.tsx`, 'utf8')).toContain('RIOT_LEGAL_NOTICE');
     expect(readFileSync(`${root}src/data/presets.ts`, 'utf8')).toContain("DRAFTBOOK isn't endorsed by Riot Games");
+  });
+});
+
+// ── 29. Pool cost and pool entropy (win now vs burn tomorrow) ───────────────
+
+const depthOf = (n: number[]): Depth => Object.fromEntries(ROLES.map((r, i) => [r, n[i]])) as Depth;
+
+/** Two scouted comfort champions per role (plus one pocket), small enough to count by hand. */
+function thinSeries(mode: Series['mode'] = 'hard'): Series {
+  const pool = (list: string[]) => list.map((c): PoolEntry => ({ champ: c.replace('*', ''), tier: c.endsWith('*') ? 'Pocket' : 'Comfort', games: 3, winRate: 50 }));
+  const team = (key: 'home' | 'away', tag: string, pools: string[][]): TeamProfile => ({
+    ...CLOUD9,
+    key,
+    tag,
+    name: tag,
+    roster: ROLES.map((role: Role, i) => ({ role, handle: `${tag}-${role}`, pool: pool(pools[i]) })),
+  });
+  return createSeries({
+    id: 'thin',
+    title: 'Thin',
+    format: 5,
+    mode,
+    home: team('home', 'C9', [['ksante', 'jax', 'camille*'], ['sejuani', 'vi'], ['azir', 'orianna'], ['kaisa', 'jinx'], ['rell', 'rakan']]),
+    away: team('away', 'TST', [['ksante', 'ornn'], ['vi', 'wukong'], ['syndra', 'viktor'], ['varus', 'ezreal'], ['leona', 'braum']]),
+  });
+}
+
+/** Six bans of champions nobody scouted, so Cloud9 (Blue) is on the clock for BP1. */
+const QUIET_BANS = ['fiora', 'sion', 'lulu', 'nami', 'milio', 'bard'];
+const atBP1 = (mode: Series['mode'] = 'hard') => QUIET_BANS.reduce(act, thinSeries(mode));
+const rec = (champId: string, kind: 'pick' | 'ban', role: Role | null, reasons: { label: string; value: number; carry?: boolean }[] = []) => ({
+  champ: champId,
+  kind,
+  role,
+  reasons,
+  score: reasons.reduce((s, r) => s + r.value, 0),
+});
+
+describe('Shannon pool entropy', () => {
+  it('scores a role by the Shannon entropy of its comfort picks: nothing at 0–1, full at 4', () => {
+    expect([0, 1, 2, 4, 9].map(roleEntropy)).toEqual([0, 0, 0.5, 1, 1]);
+    expect(roleEntropy(3)).toBeCloseTo(Math.log2(3) / Math.log2(FULL_DEPTH));
+  });
+
+  it('averages the five roles and halves the index when one role has 0 or 1 picks', () => {
+    expect(poolEntropy(depthOf([4, 5, 6, 4, 9]))).toBe(100);
+    expect(poolEntropy(depthOf([4, 4, 4, 4, 2]))).toBe(68);
+    expect(poolEntropy(depthOf([4, 4, 4, 4, 1]))).toBe(40);
+    expect(poolEntropy(depthOf([4, 4, 4, 4, 0]))).toBe(40);
+    expect(poolEntropy(depthOf([1, 1, 1, 1, 1]))).toBe(0);
+    // A role the profile has no comfort data for is left out rather than counted as empty.
+    expect(poolEntropy(depthOf([4, 4, 4, 4, 0]), ['TOP', 'JGL', 'MID', 'BOT'])).toBe(100);
+    expect(poolEntropy(depthOf([0, 0, 0, 0, 0]), [])).toBeNull();
+  });
+
+  it('never rises when a champion is burned', () => {
+    let seed = 7;
+    const rand = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    for (let i = 0; i < 2000; i++) {
+      const before = [0, 1, 2, 3, 4].map(() => rand(8));
+      const k = rand(5);
+      if (!before[k]) continue;
+      const after = before.map((v, j) => (j === k ? v - 1 : v));
+      expect(poolEntropy(depthOf(after))!, `${before} → ${after}`).toBeLessThanOrEqual(poolEntropy(depthOf(before))!);
+      if (after.some((v) => v <= 1)) expect(poolEntropy(depthOf(after))!).toBeLessThanOrEqual(50);
+    }
+  });
+});
+
+describe('next-game pool cost of a pick or ban', () => {
+  it('counts the comfort picks a pick burns for us and denies them under Hard Fearless', () => {
+    const c = moveCost(atBP1(), rec('ksante', 'pick', 'TOP', [{ label: 'Tier-1 meta pick', value: 14 }, { label: 'Burns scarce G2 TOP comfort', value: -6, carry: true }]))!;
+    expect(c.badge).toBe('G2 COST: −1 C9 TOP · DENIES TST TOP');
+    expect(c).toMatchObject({ nextGame: 2, today: 14, carry: -6, actor: 'home' });
+    expect(c.us.before).toEqual(depthOf([2, 2, 2, 2, 2]));
+    expect(c.us.after).toEqual(depthOf([1, 2, 2, 2, 2]));
+    expect([c.us.hBefore, c.us.hAfter, c.them.hBefore, c.them.hAfter]).toEqual([38, 20, 38, 20]);
+    expect(c.lines).toEqual(['Today +14 · next game −6', 'G2 C9 sig/comfort: TOP 2→1', 'G2 TST sig/comfort: TOP 2→1', 'G2 pool entropy: C9 38%→20% · TST 38%→20%']);
+  });
+
+  it('follows the Fearless mode: Soft costs only us, Standard and the last game cost nothing', () => {
+    const soft = moveCost(atBP1('soft'), rec('ksante', 'pick', 'TOP'))!;
+    expect(soft.badge).toBe('G2 COST: −1 C9 TOP');
+    expect(soft.them.lost).toEqual([]);
+    expect(moveCost(atBP1('standard'), rec('ksante', 'pick', 'TOP'))!.badge).toBe('STANDARD · NOTHING CARRIES');
+    const g5 = QUIET_BANS.reduce(act, setActive(thinSeries(), 4));
+    expect(moveCost(g5, rec('ksante', 'pick', 'TOP'))!).toMatchObject({ nextGame: null, badge: 'LAST GAME · NOTHING CARRIES' });
+  });
+
+  it('says when a pick spares a scarce role, or only spends a pocket pick', () => {
+    expect(moveCost(atBP1(), rec('leesin', 'pick', 'JGL'))!.badge).toBe('PRESERVES C9 G2 JGL');
+    expect(moveCost(atBP1(), rec('camille', 'pick', 'TOP'))!.badge).toBe('G2 COST: −1 C9 TOP POCKET');
+    const deep = atBP1();
+    deep.home.roster[1].pool.push(...['poppy', 'viego'].map((c): PoolEntry => ({ champ: c, tier: 'Comfort', games: 2, winRate: 50 })));
+    expect(moveCost(deep, rec('leesin', 'pick', 'JGL'))!.badge).toBe('G2 COST: NONE');
+  });
+
+  it('shows that a ban locks nothing: the pool that keeps the champion keeps it for later', () => {
+    const c = moveCost(thinSeries(), rec('vi', 'ban', 'JGL'))!;
+    expect(c.badge).toBe('G2: NO LOCK · TST JGL + C9 JGL KEEP IT');
+    expect(c.us.after).toEqual(c.us.before);
+    expect(c.lines).toContain('Bans never lock: Vi stays open for G2');
+    expect(moveCost(thinSeries(), rec('fiora', 'ban', null))!.badge).toBe('G2: NO LOCK');
+  });
+
+  it('works for every coach call at every draft step of every preset, and changes nothing', () => {
+    for (const p of PRESETS) {
+      let s = p.build();
+      for (let i = 0; i < DRAFT_SEQUENCE.length && currentStep(activeGame(s)); i++) {
+        const before = toJSON(s);
+        for (const r of recommend(s, 5)) {
+          const c = moveCost(s, r)!;
+          for (const t of [c.us, c.them]) {
+            if (t.hBefore !== null) expect(t.hAfter!).toBeLessThanOrEqual(t.hBefore);
+            expect(t.hAfter === null || (t.hAfter >= 0 && t.hAfter <= 100)).toBe(true);
+          }
+          expect(c.today + c.carry).toBeCloseTo(r.score);
+          if (r.kind === 'ban') expect([...c.us.lost, ...c.them.lost]).toEqual([]);
+        }
+        expect(toJSON(s)).toBe(before);
+        s = autoStep(s);
+      }
+    }
+    expect(moveCost(autoFill(buildPreset('sandbox-bo5')), rec('ksante', 'pick', 'TOP'))).toBeNull();
+  });
+});
+
+describe('win now vs burn tomorrow across two branches', () => {
+  const branch = (id: string, picks: string[]): Branch => ({ id, label: id, game: 1, blueTeam: 'home', actions: [...QUIET_BANS, ...picks], roles: { blue: {}, red: {} } });
+  const a = branch('a', ['ksante', 'syndra', 'leona']);
+  const b = branch('b', ['camille', 'syndra', 'leona']);
+
+  it('prices each line: comfort picks burned and pool entropy going into the next game', () => {
+    const x = lineCost(thinSeries(), a);
+    expect(x.nextGame).toBe(2);
+    expect(x.home.lost).toEqual([{ role: 'TOP', champ: 'ksante' }]);
+    expect(x.away.lost.map((l) => l.champ)).toEqual(['ksante', 'syndra', 'leona']);
+    expect([x.home.hAfter, x.away.hAfter]).toEqual([20, 10]);
+  });
+
+  it('calls who wins today and who wins the next game’s pools', () => {
+    const s = thinSeries();
+    const better = compareCost(s, a, b, 1);
+    expect(better.delta).toEqual({ home: 18, away: 5 });
+    expect(better.verdict).toBe('B wins now and the G2 pools');
+    expect(compareCost(s, a, b, -1.5).verdict).toBe('Trade-off: A wins now, B wins the G2 pools');
+    expect(compareCost(s, a, b, 0).verdict).toBe('Even now, B wins the G2 pools');
+    expect(compareCost(s, a, a, 0.4).verdict).toBe('B wins now, G2 pools even');
+    expect(compareCost(s, a, a, 0).verdict).toBe('Even now and for G2');
+    expect(compareCost(thinSeries('standard'), a, b, 1).verdict).toBe('Nothing carries over: B wins on edge');
+    expect(compareCost(s, a, { ...b, game: 2 }, 1).verdict).toBe('A and B pay their costs in different games');
   });
 });

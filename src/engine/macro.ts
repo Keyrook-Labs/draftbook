@@ -433,6 +433,8 @@ export interface Reason {
   value: number;
   /** The flex concealment line, which the coach panel shows first. */
   flex?: boolean;
+  /** Pays off in a later game (burns or preserves the next game's pool), not this one. */
+  carry?: boolean;
 }
 
 /**
@@ -574,8 +576,8 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
       }
       if (gamesLeftAfter > 0) {
         const rp = myPool.find((p) => p.role === role);
-        if (rp && tier && rp.alive <= 3) reasons.push({ label: `Burns scarce G${nextGame} ${role} comfort (${rp.alive} alive)`, value: -6 });
-        else if (rp && !tier && rp.alive <= 4 && c.tier <= 2) reasons.push({ label: `Preserves Game ${nextGame} ${role} pool`, value: 4 });
+        if (rp && tier && rp.alive <= 3) reasons.push({ label: `Burns scarce G${nextGame} ${role} comfort (${rp.alive} alive)`, value: -6, carry: true });
+        else if (rp && !tier && rp.alive <= 4 && c.tier <= 2) reasons.push({ label: `Preserves Game ${nextGame} ${role} pool`, value: 4, carry: true });
       }
       if (step.index < 12) {
         const openCounters = CHAMPIONS.filter((o) => o.counters.includes(c.id) && !used.has(o.id) && !oppLocks.has(o.id)).length;

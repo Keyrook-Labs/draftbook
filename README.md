@@ -1,13 +1,13 @@
 # DRAFTBOOK
 
-> **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **Share any board:** `Copy Link`
+> **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
 **Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
-![Mid-draft desk: Game 3 at BP3. A Counter-draft strip reads APX flexing Maokai (TOP/JGL/SUP), Aurora (TOP/MID), delay blind lane counter until Phase 2, safe blind Tristana. Under it the coach's five calls carry 1 to 5 keycaps, led by Tristana, whose card lists all six signed reasons behind its 34.0, beside the damage split, power-spike curve, Season 2026 objective radar and comp cohesion. Cloud9's Gragas and Apex's Maokai and Aurora carry flex pills](docs_dev/screenshot-board.png)
+![Mid-draft desk at 1280×800: Game 3 at BP4 (?demo=mid) with zero vertical scroll and visible Riot notice. Each Draft Coach card pairs Today's immediate edge with its intertemporal G4 Pool-Cost Delta and Shannon Pool Entropy (Renekton NOW +30 · G4 −6 · G4 COST: −1 C9 TOP · DENIES APX TOP · H 23→18), alongside the Counter-draft strip, damage split, game-state spike curve, Season 2026 objective radar and comp cohesion](docs_dev/screenshot-board.png)
 
-![Branches & Plan comparing two what-if drafts side by side: draft edge -4.5 against -3.3, Renekton and Syndra against Kindred and Viktor highlighted by role, damage split and power-spike shift, and the Game 4 Fearless fallout with Cloud9's Top pool down to one pick](docs_dev/screenshot-branches.png)
+![Branches & Plan comparing two what-if drafts side by side: Trade-off B wins now, A keeps more for G4; draft edge −4.5 against −3.3 (+1.2) paired with G4 Pool Cost (C9 −7 APX −5 vs C9 −6 APX −3) and Role-Pool Entropy ΔH (C9 0, APX +6), plus the Game 4 Fearless fallout](docs_dev/screenshot-branches.png)
 
 ![Tier-1 meta cliff matrix: Hard Fearless beside Soft Fearless for Cloud9 and Apex Legion, counting the Tier-1 champions still unlocked per role from Game 1 to Game 5, with Support flagged CLIFF G4 and Bot CLIFF G5 under Hard Fearless, and a Sim to G5 button in the header](docs_dev/screenshot-cliff.png)
 
@@ -38,6 +38,34 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## New in v3.1
+
+- **Real GRID LoL Walk-Forward Backtest & Opt-In Team Exporter (`STL_DATA_DIR`).** Two zero-dependency Node ESM CLI scripts (`scripts/grid-lol-backtest.mjs`, `scripts/export-grid-team.mjs`) evaluate DRAFTBOOK's Empirical-Bayes comfort model and 4-tier Fearless pinch-ban survival scale chronologically across all **745 real GRID LoL series** (`1,740` games, `45` teams, `79` Bo5 series reaching Games 4–5, `53` Cloud9 Kia series) and export any pro team locally to gitignored `.cache/` for one-click loading in **Import Match Log**. Zero raw GRID files or real pro handles are committed or bundled in `docs/` (enforced by `src/grid-license.test.ts`).
+- **Intertemporal "Win Now vs Burn Tomorrow" Pool-Cost Delta & Shannon Pool Entropy (`src/engine/poolCost.ts`).** Every Draft Coach card (`#1`–`#5`) now separates immediate game score (`NOW`) from next-game Fearless pool cost (`G4 COST: −1 C9 TOP · DENIES APX TOP`) and normalized role-pool Shannon entropy (`H 23→18`), while **Branches & Plan** headlines the exact trade-off (`Trade-off: B wins now, A keeps more for G4` + `ΔH`) with zero vertical scroll at `1280×800`.
+- **Judge Fast-Path & JetBrains AI Showcase.** Added [`JUDGE.md`](JUDGE.md) (30-second verification path) and [`AI_SHOWCASE.md`](AI_SHOWCASE.md) documenting the JetBrains WebStorm / `.idea` / `.junie` verification workflow.
+
+### Measured GRID LoL Corpus Benchmark (745 Real Pro Series)
+
+Reproducible locally against your clone of `cloud9esports/stl-hackathon-2026-grid-starter` with `STL_DATA_DIR=../stl-hackathon-2026-grid-starter npm run grid:backtest` (aggregate statistics only; `src/grid-scripts.test.ts` cross-checks every figure below against the live script output):
+
+- **Corpus:** 745 series · 1,740 games (1,738 complete 5v5 drafts) · 45 teams (`2025-01-15 → 2026-10-12`) · **0 of 570 multi-game series repeat a champion** (Hard Fearless).
+- **Walk-forward next-series comfort picks** (`16,430` scored picks across `1,402` team-series, each team with ≥ 2 prior series; champions already locked in the series removed):
+
+| Model | Hit@3 (95% CI) | Hit@5 (95% CI) | G3–G5 Hit@5 |
+| --- | --- | --- | --- |
+| **EB: team history + league patch meta** | **47.9% (47.1–48.6)** | **65.8% (65.1–66.5)** | **62.7%** |
+| Team history only | 40.7% (40.0–41.5) | 56.3% (55.5–57.1) | 55.0% |
+| League patch meta only | 46.3% (45.6–47.1) | 64.7% (63.9–65.4) | 60.8% |
+| Chance (random from role pool) | 8.5% | 14.1% | 15.4% |
+
+- **Paired bootstrap lift at Hit@5:** `+9.5 pts` vs team history (`[+8.7, +10.3]`) · `+1.1 pts` vs league patch meta (`[+0.5, +1.7]`). Tracking Hard Fearless locks from Game 2 on lifts EB Hit@5 from **48.0% → 64.8%** (`+16.8 pts`).
+- **Empirical validation of DRAFTBOOK's 4-tier Fearless pinch-ban survival scale** (Game 2+, rate of picks forced outside a player's pre-series top-5 comfort pool):
+  - `SAFE (4–5 left)`: **39.9%** (`38.3–41.5%`, `n = 3,653`)
+  - `WATCH (3 left)`: **52.3%** (`50.7–54.0%`, `n = 3,476`)
+  - `PINCH RISK (2 left)`: **63.1%** (`60.6–65.4%`, `n = 1,527`)
+  - `CRITICAL (0–1 left)`: **86.6%** (`84.1–88.9%`, `n = 764`)
+- **Cloud9 Kia aggregate Fearless record (LCS / LTA, local GRID corpus):** **38–15** series · **90–52** games (`63.4%`, CI `55.2–70.9%`) · Blue side **50/69** (`72.5%`) vs Red side **40/73** (`54.8%`) · Games 1–2 `66.3%` vs Games 3–5 `56.8%` · Bo5 pool breadth `19.7` champions/series (`85` distinct) · comfort attrition rises monotonically from `33%` off top-5 in Game 1 to `70%` off top-5 in Game 5 · next-series EB Hit@5 **64.2% (60.6–67.7)** on `685` picks.
 
 ## New in v3.0
 
@@ -141,11 +169,14 @@ src/
   engine/turnClock.ts  30-second turn clock (time is passed in, so it is deterministic)
   engine/highlight.ts  Which champion is highlighted, and so what Enter locks
   engine/poolSurvival.ts  Next-game pool survival for both teams and the stage sheet's ban list
+  engine/poolCost.ts   Intertemporal "Win Now vs Burn Tomorrow" G4/G5 pool-cost delta & Shannon pool entropy
   engine/shareLink.ts  ?s= permalink codec: binary, base64url, CRC-32, replay-validated
   engine/cliff.ts      Tier-1 meta cliff across the series, Hard against Soft Fearless
   engine/seriesSim.ts  Sim to G5: every unfinished game drafted with the coach's #1, and its one-step undo
   engine/hotkeys.ts    What 1–5, / and Shift+1–5 do, given focus and modifiers
-  engine/draft.test.ts Vitest engine suite (182 tests)
+  engine/draft.test.ts Vitest engine suite (196 tests)
+  grid-license.test.ts Automated GRID license boundary check (7 tests: 0 raw GRID data in src/ or docs/)
+  grid-scripts.test.ts Backtest & exporter verification + live corpus benchmark cross-check (18 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid, opening ?s= links
@@ -154,10 +185,13 @@ src/
                        helper, link and conflict notices, charts, stage sheet
   components/sheet.test.ts  Server render of the stage sheet (2 tests)
   components/export.test.ts Report download and both Export buttons (3 tests)
-  components/coach.test.ts  Server render of the Draft Coach cards (6 tests)
+  components/coach.test.ts  Server render of the Draft Coach cards & pool-cost badges (8 tests)
   components/scout.test.ts  Scout tab and stage sheet before and after a match-log import (3 tests)
   licenses.test.ts     The shipped license bundle against node_modules/ (3 tests)
   styles/              Broadcast desk CSS + print sheet CSS
+scripts/
+  grid-lol-backtest.mjs  Opt-in local GRID LoL chronological walk-forward backtest (reads $STL_DATA_DIR/meta/)
+  export-grid-team.mjs   Opt-in local GRID team profile exporter to gitignored .cache/ for Import Match Log
 ```
 
 Every engine function takes a `Series` and returns a new one. The UI never
@@ -172,18 +206,22 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # vitest (199 tests)
+npm test             # vitest (240 tests with STL_DATA_DIR; 236 offline without local GRID data)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
+
+# Optional local GRID LoL mode (data stays strictly outside this repository)
+STL_DATA_DIR=../stl-hackathon-2026-grid-starter npm run grid:backtest
+STL_DATA_DIR=../stl-hackathon-2026-grid-starter npm run grid:export -- --team "Cloud9 Kia"
 ```
 
-The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. For v3.0, headless Chrome at 1280×800 covered both one-click logs, opened from the Scout button and from the `JSON` dialog; the badge and disclosure on the Scout tab and the stage sheet, which still prints on one page; the same board and coach calls on a second load, and the badge after a reload; and both logs on all four presets with the open game played out slot by slot (136 slots). There was no page scroll, clipped panel, console error or failed request. `npm audit --omit=dev` reports 0 vulnerabilities.
+The desk is designed for 1280×800 and larger, and fits without scrolling at 1280×800. Headless Chrome QA at 1280×800 verifies zero vertical scroll, visible Riot non-endorsement notice, both one-click logs and local GRID team export loading, the pool-cost badges and branch comparator trade-off strip, and single-page A4 stage sheet print layout with zero console or network errors. `npm audit --omit=dev` reports 0 vulnerabilities.
 
 Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Barlow Condensed, DM Sans, JetBrains Mono) are bundled through Fontsource, so the app works offline.
 
 ## JetBrains setup
 
-WebStorm / IntelliJ run configurations (Dev Server, Run Tests, Build Pages) are in `.idea/runConfigurations/`, and Junie project guidelines are in `.junie/guidelines.md`. See [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md).
+WebStorm / IntelliJ run configurations (Dev Server, Run Tests, Build Pages) are in `.idea/runConfigurations/`, and Junie project guidelines are in `.junie/guidelines.md`. See [`AI_SHOWCASE.md`](AI_SHOWCASE.md) and [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md).
 
 ## License
 

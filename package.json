@@ -1,7 +1,7 @@
 {
   "name": "draftbook",
   "private": true,
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "DRAFTBOOK — Pro Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs",
   "type": "module",
   "license": "MIT",
@@ -11,7 +11,9 @@
     "test": "vitest run",
     "build": "tsc --noEmit -p tsconfig.json && vite build",
     "build:pages": "vite build --base=./ --outDir=docs --emptyOutDir && node -e \"require('fs').writeFileSync('docs/.nojekyll','')\"",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "grid:backtest": "node scripts/grid-lol-backtest.mjs",
+    "grid:export": "node scripts/export-grid-team.mjs"
   },
   "dependencies": {
     "@fontsource/barlow-condensed": "^6.0.1",

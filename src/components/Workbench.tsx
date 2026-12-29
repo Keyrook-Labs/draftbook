@@ -1,9 +1,10 @@
 import { AlertTriangle, Check, CircleDashed, Shuffle, Upload } from 'lucide-react';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
 import type { FlexAlert } from '../engine/flex';
 import { OBJECTIVES, type CohesionItem, type DepletionAlert, type DraftEval, type Reason, type Recommendation, type RolePool, type SeriesAttrition } from '../engine/macro';
+import { moveCost, type MoveCost } from '../engine/poolCost';
 import type { PoolSurvival } from '../engine/poolSurvival';
 import type { SeriesSim } from '../engine/seriesSim';
 import type { Series, TeamKey } from '../engine/types';
@@ -43,6 +44,29 @@ interface Props {
 }
 
 const fmt = (v: number) => (v > 0 ? `+${v}` : `${v}`);
+
+/** One line under a coach call: what it costs the next game, and our pool entropy after it. */
+function CostBadge({ cost, side }: { cost: MoveCost; side: 'c-blue' | 'c-red' }) {
+  const { hBefore, hAfter } = cost.us;
+  return (
+    <span className="cost">
+      <span className="txt">
+        {cost.badge.split(' · ').map((part, i) => (
+          <span key={part} className={/^(DENIES|PRESERVES)/.test(part) ? 'good' : part.includes('−') ? 'pay' : undefined}>
+            {i ? ' · ' : ''}
+            {part}
+          </span>
+        ))}
+      </span>
+      {cost.nextGame !== null && hAfter !== null && (
+        <span className={`h ${hBefore !== null && hBefore - hAfter >= 15 ? 'c-gold' : side}`}>
+          H {hBefore !== hAfter ? `${hBefore}→` : ''}
+          {hAfter}
+        </span>
+      )}
+    </span>
+  );
+}
 
 const Signed = ({ r }: { r: Reason }) => (
   <>
@@ -118,6 +142,8 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
   const actor = step ? teamOnSide(g, step.side) : null;
   const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
   const edgeSide = ev.edge >= 0 ? 'BLUE' : 'RED';
+  const costs = useMemo(() => recs.map((r) => moveCost(series, r)), [series, recs]);
+  const actorSide = step?.side === 'red' ? 'c-red' : 'c-blue';
   return (
     <div className={`coach${flexAlert ? ' alerted' : ''}`}>
       {flexAlert && (
@@ -132,7 +158,7 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
         </div>
       )}
       <div className="col">
-        <div className="panel-h">
+        <div className="panel-h" title="Under each call: what it costs the next game under Fearless, and H, the Shannon entropy of our Signature and Comfort pool across the five roles going into it (100 = every role stocked, halved by a role with 0–1 picks).">
           <span className="t">{step ? `Next ${step.kind} recommendations` : 'Next pick recommendations'}</span>
           <span className="label">
             {step && actor ? (
@@ -156,25 +182,35 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
             const lead = i === 0;
             // Flex concealment leads, so it is read first and truncation never hides it.
             const reasons = [...r.reasons.filter((x) => x.flex), ...r.reasons.filter((x) => !x.flex)];
+            const cost = costs[i];
+            // Shown when this game and the next pull apart: the score without the next-game lines.
+            const split = cost?.carry ? cost.today : null;
             return (
               <button
                 key={r.champ}
                 className={lead ? 'rec lead' : 'rec alt'}
+                data-split={split === null ? undefined : ''}
                 onClick={() => onLock(r.champ)}
-                title={[`Press ${i + 1} to lock`, ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`)].join('\n')}
+                title={[`Press ${i + 1} to lock`, ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`), ...(cost ? ['', ...cost.lines] : [])].join('\n')}
                 aria-keyshortcuts={String(i + 1)}
               >
                 <kbd className="rk">{i + 1}</kbd>
                 <Emblem id={r.champ} size={lead ? 26 : 18} />
                 <span className="nm">
-                  {c.name}
-                  <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
+                  <span>
+                    {c.name}
+                    <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
+                  </span>
+                  {lead && split !== null && (
+                    <span className="split">
+                      NOW {fmt(split)} · G{cost!.nextGame} <span className={cost!.carry < 0 ? 'neg' : 'pos'}>{fmt(cost!.carry)}</span>
+                    </span>
+                  )}
                 </span>
                 {!lead && <span className={reasons[0]?.flex ? 'why flexwhy' : 'why'}>{reasons[0] && <Signed r={reasons[0]} />}</span>}
-                <span className="sc">
-                  {r.score.toFixed(1)}
-                  {lead && <small>{r.kind.toUpperCase()}</small>}
-                </span>
+                <span className="sc">{r.score.toFixed(1)}</span>
+                {cost && <CostBadge cost={cost} side={actorSide} />}
+                {!lead && split !== null && <span className="now">NOW {fmt(split)}</span>}
                 {lead && (
                   <span className="breakdown">
                     {reasons.map((x, k) => (
@@ -345,6 +381,7 @@ function Scout({ series, oppPools, pinch, survival, canBanNow, onLock, onImportL
                 On {s} {oppSide === s ? '· today' : ''}
               </span>
               <ul>
+                {opp.bans[s].length === 0 && <li className="muted">{opp.source ? 'Not in the log' : 'None scouted'}</li>}
                 {opp.bans[s].slice(0, 4).map((b) => (
                   <li key={b.champ}>
                     <span>{champ(b.champ).name}</span>

@@ -3,20 +3,22 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
 import { CHAMPIONS, champ } from '../data/champions';
 import { buildPreset, demoMidSeries } from '../data/presets';
+import { saveComparisonPair } from '../engine/branchDiff';
 import { act } from '../engine/draft';
 import { depletionAlerts, evaluate, opponentFlexAlert, poolStatus, recommend, seriesAttrition } from '../engine/macro';
+import { moveCost } from '../engine/poolCost';
 import { analyzePoolSurvival } from '../engine/poolSurvival';
 import type { Series } from '../engine/types';
 import { Workbench } from './Workbench';
 
 /** The Draft Coach tab as the desk renders it, split into its five cards. */
-function coach(series: Series) {
+function coach(series: Series, tab: 'coach' | 'plan' = 'coach') {
   const ranking = recommend(series, CHAMPIONS.length);
   const noop = () => {};
   const html = renderToStaticMarkup(
     createElement(Workbench, {
       series,
-      tab: 'coach',
+      tab,
       setTab: noop,
       recs: ranking.slice(0, 5),
       ev: evaluate(series),
@@ -74,10 +76,35 @@ describe('draft coach cards', () => {
     }
   });
 
+  it('puts each call’s next-game cost on its card, with today’s points apart when the two pull', () => {
+    const series = demoMidSeries();
+    const { cards, ranking } = coach(series);
+    cards.forEach((card, i) => {
+      const cost = moveCost(series, ranking[i])!;
+      expect(text(card)).toContain(cost.badge);
+      expect(text(card)).toContain(cost.us.hBefore === cost.us.hAfter ? `H ${cost.us.hAfter}` : `H ${cost.us.hBefore}→${cost.us.hAfter}`);
+      // The split shows only when a next-game line is in the score.
+      if (cost.carry) expect(text(card)).toContain(`NOW ${cost.today > 0 ? '+' : ''}${cost.today}`);
+      else expect(text(card)).not.toContain('NOW ');
+    });
+    expect(text(cards[0])).toContain('G4 COST');
+  });
+
   it('labels the objective table with the Season 2026 clock', () => {
     const shown = text(coach(demoMidSeries()).html);
     for (const label of ['Season 2026', 'Voidgrubs8:00 · set 7:45', '2-DrakeHerald 15:00', 'Baron siege20:00+', 'Side lane1-3-1']) {
       expect(shown).toContain(label);
     }
+  });
+});
+
+describe('branch comparator ledger', () => {
+  it('shows each line’s pool cost and entropy, the entropy gap and a verdict', () => {
+    const pair = saveComparisonPair(demoMidSeries()).series;
+    const shown = text(coach(pair, 'plan').html);
+    expect(shown.match(/G4 COST C9 −\d/g)).toHaveLength(2);
+    expect(shown.match(/POOL H \d+ · \d+/g)).toHaveLength(2);
+    expect(shown).toMatch(/ΔH C9 [+−]?\d+ · APX [+−]?\d+/);
+    expect(shown).toMatch(/(wins now|pools)/);
   });
 });

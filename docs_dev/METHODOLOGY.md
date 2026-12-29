@@ -608,3 +608,43 @@ cliff projects.
 champion search. It does nothing while a text field, dropdown or dialog has the
 keyboard, with `Ctrl`, `⌘` or `Alt` held, or during input-method composition. An
 auto-repeated digit never locks.
+
+## 20. Intertemporal Pool-Cost Delta & Shannon Pool Entropy (v3.1)
+
+`src/engine/poolCost.ts` quantifies the multi-game Fearless trade-off ("Win Now
+vs Burn Tomorrow") for every candidate recommendation and every branch pair:
+
+- **Today vs Next-Game Split:** separates immediate single-game points (`NOW`,
+  e.g. lane counters, comp damage/cohesion, Tier-1 strength) from next-game
+  pool impact (`G4` / `G5` comfort burn or preservation) so a coach can see when
+  a higher single-game pick burns a scarce role pool for the rest of the series.
+- **Role-Pool Cost Delta:** counts how many Signature/Comfort picks each side
+  loses in the next game under the active Fearless mode (Hard locks for both
+  teams; Soft locks only for the picking team; Standard locks none).
+- **Shannon Pool Entropy (`H`):** measures how balanced a team's remaining
+  unlocked Signature + Comfort pool stays across all five roles going into the
+  next game, normalized onto a `0–100` scale so a role dropping to `0–1`
+  comfort picks visibly collapses `H` (e.g. `H 23→18` on the coach card, or
+  `ΔH C9 0 · APX +6` in **Branches & Plan**).
+
+## 21. Real GRID LoL Walk-Forward Backtest (v3.1)
+
+`scripts/grid-lol-backtest.mjs` evaluates DRAFTBOOK's Empirical-Bayes comfort
+prediction and 4-tier Fearless pinch-ban survival scale strictly out-of-sample
+against a local clone of `cloud9esports/stl-hackathon-2026-grid-starter`
+(`$STL_DATA_DIR/meta/{games,rosters,teams,characters}.csv`, never committed to
+this repository):
+
+- **Strict chronological walk-forward:** series are sorted by `started_at`. Each
+  prediction uses only strictly earlier series, with exponential recency decay
+  (60-day half-life) and an Empirical-Bayes prior strength `α` chosen solely from
+  prior series before scoring the held-out series.
+- **Hard Fearless conditioning:** from Game 2 onward, champions already picked in
+  earlier games of the series are removed before ranking candidates (lifting EB
+  Hit@5 from `48.0%` to `64.8%` across `16,430` scored pro picks).
+- **Empirical pinch-ban calibration:** across `9,420` Game 2+ picks, the share
+  forced outside a player's pre-series top-5 rises monotonically across
+  DRAFTBOOK's exact four survival buckets (`SAFE 39.9% → WATCH 52.3% → PINCH
+  RISK 63.1% → CRITICAL 86.6%`).
+- **License boundary:** `src/grid-license.test.ts` verifies that zero raw GRID
+  files, real pro team names, or player handles appear in `src/data/` or `docs/`.
