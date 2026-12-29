@@ -91,6 +91,8 @@ export interface BanTendency {
   rate: number;
 }
 
+export type MacroMetricKey = 'grubsPrio' | 'firstDrakePrio' | 'laneSwap' | 'jgPathTop' | 'heraldToTower';
+
 export interface MacroDNA {
   /** % of games contesting first Voidgrubs spawn. */
   grubsPrio: number;
@@ -102,6 +104,8 @@ export interface MacroDNA {
   jgPathTop: number;
   /** % of Herald takes converted into a first tower within 90s. */
   heraldToTower: number;
+  /** Objective fields left blank in every imported game (displayed as — instead of 0%). */
+  missing?: MacroMetricKey[];
   notes: string[];
 }
 

@@ -1,6 +1,6 @@
 import { buildPreset } from '../data/presets';
 import { DRAFT_LENGTH, DRAFT_SEQUENCE, DraftError, MAX_BRANCHES, fromJSON, isComplete, playGame, roleOf, toJSON } from './draft';
-import { ROLES, type Branch, type FearlessMode, type GameDraft, type PoolTier, type RoleMap, type Series, type TeamKey, type TeamProfile } from './types';
+import { ROLES, type Branch, type FearlessMode, type GameDraft, type PoolTier, type Role, type RoleMap, type RolesBefore, type Series, type TeamKey, type TeamProfile } from './types';
 
 /**
  * Shareable series permalinks: `?s=v1.<base64url>`.
@@ -198,6 +198,62 @@ function readDraft(r: Reader): { actions: string[]; roles: { blue: RoleMap; red:
   return { actions, roles };
 }
 
+const ROLES_BEFORE_TAG = 0x52;
+
+function writeRoleMap(w: Writer, map: RoleMap): void {
+  const entries = Object.entries(map).filter((e): e is [Role, string] => typeof e[1] === 'string' && e[1].length > 0);
+  w.list(entries, ([role, id]) => {
+    w.pick(ROLES, role, 'role');
+    w.champ(id);
+  });
+}
+
+function readRoleMap(r: Reader): RoleMap {
+  const out: RoleMap = {};
+  const pairs = r.list(5, () => [r.pick(ROLES, 'role'), r.champ()] as const);
+  for (const [role, id] of pairs) {
+    if (out[role]) throw new ShareError('bad role assignment');
+    out[role] = id;
+  }
+  return out;
+}
+
+function rolesBeforeEntries(rb: RolesBefore | undefined): [number, RoleMap][] {
+  if (!rb) return [];
+  return Object.entries(rb)
+    .map(([k, v]) => [Number(k), v] as [number, RoleMap])
+    .filter(([k, v]) => Number.isInteger(k) && k >= 0 && k < DRAFT_LENGTH && Object.keys(v).length > 0)
+    .sort((a, b) => a[0] - b[0]);
+}
+
+function writeRolesBeforeList(w: Writer, items: { rolesBefore?: RolesBefore }[]): void {
+  const populated = items
+    .map((item, idx) => ({ idx, entries: rolesBeforeEntries(item.rolesBefore) }))
+    .filter((x) => x.entries.length > 0);
+  w.list(populated, ({ idx, entries }) => {
+    w.uint(idx);
+    w.list(entries, ([stepIdx, map]) => {
+      w.uint(stepIdx);
+      writeRoleMap(w, map);
+    });
+  });
+}
+
+function readRolesBeforeList(r: Reader, count: number): Map<number, RolesBefore> {
+  const out = new Map<number, RolesBefore>();
+  const rows = r.list(count, () => {
+    const idx = r.uint(Math.max(0, count - 1));
+    const entries = r.list(DRAFT_LENGTH, () => [r.uint(DRAFT_LENGTH - 1), readRoleMap(r)] as const);
+    return { idx, entries };
+  });
+  for (const { idx, entries } of rows) {
+    const rb: RolesBefore = {};
+    for (const [stepIdx, map] of entries) rb[stepIdx] = map;
+    if (Object.keys(rb).length > 0) out.set(idx, rb);
+  }
+  return out;
+}
+
 function writeProfile(w: Writer, p: TeamProfile): void {
   w.text(p.name);
   w.text(p.tag);
@@ -293,6 +349,15 @@ export function packShare(series: Series, presetId: string): string {
     writeDraft(w, b.actions, b.roles);
   });
 
+  const hasRolesBefore =
+    series.games.some((g) => rolesBeforeEntries(g.rolesBefore).length > 0) ||
+    series.branches.some((b) => rolesBeforeEntries(b.rolesBefore).length > 0);
+  if (hasRolesBefore) {
+    w.byte(ROLES_BEFORE_TAG);
+    writeRolesBeforeList(w, series.games);
+    writeRolesBeforeList(w, series.branches);
+  }
+
   const body = w.bytes();
   const bytes = new Uint8Array(body.length + 4);
   bytes.set(body);
@@ -370,6 +435,17 @@ function unpack(code: string): { series: Series; preset: string } {
     if (where > 15 || game < 1 || game > format) throw new ShareError(`branch "${label}" is for a game this series does not have`);
     return { id: branchId, label, game, blueTeam: where & 8 ? 'away' : 'home', ...readDraft(r) };
   });
+  if (!r.finished) {
+    if (r.byte() !== ROLES_BEFORE_TAG) throw new ShareError('unexpected data after the series');
+    const gameRb = readRolesBeforeList(r, games.length);
+    const branchRb = readRolesBeforeList(r, branches.length);
+    gameRb.forEach((rb, gi) => {
+      games[gi] = { ...games[gi], rolesBefore: rb };
+    });
+    branchRb.forEach((rb, bi) => {
+      branches[bi] = { ...branches[bi], rolesBefore: rb };
+    });
+  }
   if (!r.finished) throw new ShareError('unexpected data after the series');
 
   return { preset, series: verify({ version: 1, id, title, subtitle, format, mode, home, away, games, active, branches, notes }) };

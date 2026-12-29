@@ -2,7 +2,7 @@ import { ArrowLeft, Printer } from 'lucide-react';
 import { Fragment, useEffect, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { CHAMPIONS, champ } from '../data/champions';
-import { SYNTHETIC_NOTICE } from '../data/presets';
+import { RIOT_LEGAL_NOTICE, SYNTHETIC_NOTICE } from '../data/presets';
 import {
   DRAFT_SEQUENCE,
   currentStep,
@@ -91,7 +91,10 @@ export function Sheet({ series, preset, flash, toast, note }: Props) {
           <CoachNotes notes={series.notes} />
         </div>
         <footer className="sh-foot">
-          <span>{source ? `${series.away.tag} pools from imported ${source.label}. Other data is synthetic, not official Riot or GRID stats.` : SYNTHETIC_NOTICE}</span>
+          <span>
+            {source ? `${series.away.tag} pools from imported ${source.label}. Other data is synthetic, not official Riot or GRID stats.` : SYNTHETIC_NOTICE}{' '}
+            {RIOT_LEGAL_NOTICE}
+          </span>
           <span className="mono">
             {series.id} · G{g.n} · step {g.actions.length}/20
           </span>

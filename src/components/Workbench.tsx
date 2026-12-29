@@ -273,13 +273,14 @@ function Scout({ series, oppPools, pinch, survival, canBanNow, onLock, onImportL
   const g = series.games[series.active];
   const oppSide = sideOfTeam(g, 'away');
   const m = opp.macro;
-  const dna: [string, number][] = [
-    ['First Voidgrubs priority', m.grubsPrio],
-    ['First Drake priority', m.firstDrakePrio],
+  const missing = new Set(m.missing ?? []);
+  const dna: [string, number, boolean][] = [
+    ['First Voidgrubs priority', m.grubsPrio, missing.has('grubsPrio')],
+    ['First Drake priority', m.firstDrakePrio, missing.has('firstDrakePrio')],
     // Match logs carry no jungle start, so an imported profile shows the Voidgrubs proxy and says so.
-    [opp.source ? 'Top-side path (grubs proxy)' : 'Jungle path start top-side', m.jgPathTop],
-    ['Herald → first tower ≤ 90s', m.heraldToTower],
-    ['Lane-swap tendency', m.laneSwap],
+    [opp.source ? 'Top-side path (grubs proxy)' : 'Jungle path start top-side', m.jgPathTop, missing.has('jgPathTop')],
+    ['Herald → first tower ≤ 90s', m.heraldToTower, missing.has('heraldToTower')],
+    ['Lane-swap tendency', m.laneSwap, missing.has('laneSwap')],
   ];
   return (
     <div className="scout">
@@ -357,12 +358,12 @@ function Scout({ series, oppPools, pinch, survival, canBanNow, onLock, onImportL
         <div className="panel-h">
           <span className="t">First-objective macro DNA</span>
         </div>
-        {dna.map(([k, v]) => (
-          <div className="mbar" key={k}>
+        {dna.map(([k, v, unk]) => (
+          <div className="mbar" key={k} title={unk ? 'Not recorded in imported match log' : undefined}>
             <span className="k">{k}</span>
-            <span className="v">{v}%</span>
+            <span className="v">{unk ? '—' : `${v}%`}</span>
             <span className="track">
-              <i style={{ width: `${v}%` }} />
+              <i style={{ width: `${unk ? 0 : v}%` }} />
             </span>
           </div>
         ))}

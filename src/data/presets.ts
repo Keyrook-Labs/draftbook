@@ -11,6 +11,9 @@ import type { MacroDNA, Player, PoolEntry, PoolTier, Role, Series, TeamProfile }
 export const SYNTHETIC_NOTICE =
   'Curated synthetic pro-meta scrim scenario. Fictional handles and tendencies — not GRID or official match data.';
 
+export const RIOT_LEGAL_NOTICE =
+  "DRAFTBOOK isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.";
+
 type P = [champ: string, tier: 'S' | 'C' | 'P', games: number, wr: number];
 const T: Record<P[1], PoolTier> = { S: 'Signature', C: 'Comfort', P: 'Pocket' };
 

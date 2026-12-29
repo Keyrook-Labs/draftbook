@@ -67,8 +67,14 @@ button:disabled { cursor: not-allowed; }
 /* ── Frame ──────────────────────────────────────────── */
 .desk {
   width: 100vw; height: 100vh; min-width: 1280px; min-height: 800px;
-  display: grid; grid-template-rows: 44px 1fr; grid-template-columns: minmax(0, 1fr); overflow: hidden;
+  display: grid; grid-template-rows: 44px 1fr 18px; grid-template-columns: minmax(0, 1fr); overflow: hidden;
   background: var(--stage);
+}
+.legal-bar {
+  display: flex; align-items: center; justify-content: center; padding: 0 12px;
+  border-top: 1px solid var(--hair); background: #0B0E14;
+  font: 400 9.5px/1 var(--f-ui); color: var(--ivory-3);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .board {
   display: grid; grid-template-columns: 236px 1fr 236px; min-height: 0;

@@ -3,6 +3,7 @@ import {
   ROLES,
   ROLE_NAMES,
   type BanTendency,
+  type MacroMetricKey,
   type Player,
   type PoolEntry,
   type PoolTier,
@@ -51,6 +52,8 @@ export interface ScoutGame {
   picks: { role: Role; champ: string; player?: string }[];
   /** The scouted team's own bans in draft order; the first three are Phase 1. */
   bans: string[];
+  /** Exact first three ban slots before skipping unknown bans, so an unknown P1 ban never promotes ban #4. */
+  phase1Bans?: (string | null)[];
   firstGrubs: boolean | null;
   firstDrake: boolean | null;
   heraldTower: boolean | null;
@@ -244,12 +247,15 @@ export function parseProCsv(text: string): { games: ScoutGame[]; meta: TeamMeta 
       if (!c) warnings.push(`${at}: unknown champion "${name}" skipped`);
       else picks.push({ role: ROLES[k], champ: c, player: player || undefined });
     });
+    const rawBans = listTokens(get('bans'));
     const bans: string[] = [];
-    for (const tok of listTokens(get('bans'))) {
+    const phase1Bans: (string | null)[] = [];
+    rawBans.forEach((tok, idx) => {
       const c = resolveChampion(tok);
+      if (idx < 3) phase1Bans.push(c ?? null);
       if (c) bans.push(c);
       else warnings.push(`${at}: unknown ban "${tok}" skipped`);
-    }
+    });
     const flag = (col: string) => {
       const v = parseFlag(get(col));
       if (v === undefined) throw new ImportError(`${at}: ${col} must be 1/0, true/false or blank, got "${get(col)}"`);
@@ -262,6 +268,7 @@ export function parseProCsv(text: string): { games: ScoutGame[]; meta: TeamMeta 
       opponent: get('opponent') || 'Unknown',
       picks,
       bans,
+      phase1Bans,
       firstGrubs: flag('first_grubs'),
       firstDrake: flag('first_drake'),
       heraldTower: flag('herald_tower'),
@@ -377,6 +384,11 @@ export function parseGridJson(text: string, scout?: string): { games: ScoutGame[
       listed.push({ champ: c, role: parseRole(p.role ?? p.position), player: str(p.name) || str(p.nickname) || undefined });
     }
 
+    if (listed.length === 0) {
+      warnings.push(`${at}: no recognised picks found, skipped`);
+      return;
+    }
+
     // Bans: an explicit team.bans list, else this team's ban draftActions in sequence order.
     let banNames: string[] = [];
     if (Array.isArray(me.bans)) banNames = (me.bans as unknown[]).map((b) => (isObj(b) ? str(b.name) || charName(b) : str(b)));
@@ -389,11 +401,13 @@ export function parseGridJson(text: string, scout?: string): { games: ScoutGame[
         .map((a) => (isObj(a.draftable) ? str(a.draftable.name) || str(a.draftable.id) : ''));
     }
     const bans: string[] = [];
-    for (const b of banNames) {
+    const phase1Bans: (string | null)[] = [];
+    banNames.forEach((b, idx) => {
       const c = resolveChampion(b);
+      if (idx < 3) phase1Bans.push(c ?? null);
       if (c) bans.push(c);
       else if (b) warnings.push(`${at}: unknown ban "${b}" skipped`);
-    }
+    });
 
     games.push({
       id: str(gObj.id) || str(gObj.sequenceNumber) || `G${gi + 1}`,
@@ -401,6 +415,7 @@ export function parseGridJson(text: string, scout?: string): { games: ScoutGame[
       opponent: opp ? str(opp.name) || 'Unknown' : 'Unknown',
       picks: fillRoles(listed),
       bans,
+      phase1Bans,
       firstGrubs: teamFlag(me, 'firstVoidgrubs', 'firstGrubs', 'first_grubs'),
       firstDrake: teamFlag(me, 'firstDragon', 'firstDrake', 'first_drake'),
       heraldTower: teamFlag(me, 'heraldTower', 'firstHeraldTower', 'herald_tower'),
@@ -474,7 +489,10 @@ export function buildScoutProfile(
   const bansFor = (side: Side): BanTendency[] => {
     const onSide = games.filter((g) => g.side === side);
     const n = new Map<string, number>();
-    for (const g of onSide) for (const b of new Set(g.bans.slice(0, 3))) n.set(b, (n.get(b) ?? 0) + 1);
+    for (const g of onSide) {
+      const p1 = (g.phase1Bans ?? g.bans.slice(0, 3)).filter((b): b is string => !!b);
+      for (const b of new Set(p1)) n.set(b, (n.get(b) ?? 0) + 1);
+    }
     return [...n.entries()]
       .map(([c, k]) => ({ champ: c, rate: Math.round((100 * k) / onSide.length) }))
       .sort((a, b) => b.rate - a.rate || champ(a.champ).name.localeCompare(champ(b.champ).name))
@@ -485,6 +503,11 @@ export function buildScoutProfile(
   const drake = pct(games.map((g) => g.firstDrake));
   const herald = pct(games.map((g) => g.heraldTower));
   const swap = pct(games.map((g) => g.laneSwap));
+  const missing: MacroMetricKey[] = [];
+  if (grubs === null) missing.push('grubsPrio', 'jgPathTop');
+  if (drake === null) missing.push('firstDrakePrio');
+  if (herald === null) missing.push('heraldToTower');
+  if (swap === null) missing.push('laneSwap');
   const wins = games.filter((g) => g.win === true).length;
   const losses = games.filter((g) => g.win === false).length;
   const src = format === 'pro-csv' ? 'Pro CSV' : 'GRID JSON';
@@ -497,11 +520,15 @@ export function buildScoutProfile(
   else if (top) notes.push(`${top.p.handle} most-played ${champ(top.e.champ).name} ×${top.e.games} (${top.e.winRate}% WR)`);
   const g = grubs ?? 0;
   const d = drake ?? 0;
-  if (g >= 60 && d <= 45) notes.push(`Grubs-first: ${g}% first Voidgrubs, ${d}% first drake. Take bot 2v2 prio for drake 1`);
-  else if (d >= 60 && g <= 45) notes.push(`Drake-first: ${d}% first drake, ${g}% first Voidgrubs. Free top-side grubs`);
-  else if ((swap ?? 0) >= 30) notes.push(`Lane-swaps in ${swap}% of games`);
-  else notes.push(`Even objective split: Voidgrubs ${g}% / drake ${d}%`);
-  if (grubs === null || drake === null || herald === null || swap === null) notes.push('Some objective flags were blank and count as unknown');
+  if (grubs !== null && drake !== null) {
+    if (g >= 60 && d <= 45) notes.push(`Grubs-first: ${g}% first Voidgrubs, ${d}% first drake. Take bot 2v2 prio for drake 1`);
+    else if (d >= 60 && g <= 45) notes.push(`Drake-first: ${d}% first drake, ${g}% first Voidgrubs. Free top-side grubs`);
+    else if ((swap ?? 0) >= 30) notes.push(`Lane-swaps in ${swap}% of games`);
+    else notes.push(`Even objective split: Voidgrubs ${g}% / drake ${d}%`);
+  } else if ((swap ?? 0) >= 30) {
+    notes.push(`Lane-swaps in ${swap}% of games`);
+  }
+  if (missing.length > 0) notes.push('Some objective flags were blank and are shown as — (unknown)');
 
   const profile: TeamProfile = {
     key: 'away',
@@ -516,6 +543,7 @@ export function buildScoutProfile(
       // Jungle start side is not in either input; Voidgrubs priority is used as the proxy.
       jgPathTop: g,
       heraldToTower: herald ?? 0,
+      ...(missing.length > 0 ? { missing } : {}),
       notes: notes.slice(0, 4),
     },
     source: { kind: format, games: games.length, label: `${log.synthetic ? SYNTHETIC_PREFIX : ''}${src} · ${games.length} game${games.length === 1 ? '' : 's'}` },

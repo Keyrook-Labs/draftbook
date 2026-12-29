@@ -233,7 +233,7 @@ function Preview({ parsed }: { parsed: { ok: ImportResult } | { err: string } | 
         ))}
       </div>
       <div className="imp-dna mono">
-        Grubs {m.grubsPrio}% · Drake {m.firstDrakePrio}% · Herald→T {m.heraldToTower}% · Swap {m.laneSwap}%
+        Grubs {m.missing?.includes('grubsPrio') ? '—' : `${m.grubsPrio}%`} · Drake {m.missing?.includes('firstDrakePrio') ? '—' : `${m.firstDrakePrio}%`} · Herald→T {m.missing?.includes('heraldToTower') ? '—' : `${m.heraldToTower}%`} · Swap {m.missing?.includes('laneSwap') ? '—' : `${m.laneSwap}%`}
       </div>
       {warnings.length > 0 && (
         <div className="flag" title={warnings.join('\n')}>

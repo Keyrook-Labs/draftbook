@@ -2732,3 +2732,60 @@ describe('Season 2026 objective clock', () => {
     for (const file of [...sources, ...docs]) expect(readFileSync(`${root}${file}`, 'utf8'), file).not.toMatch(RETIRED);
   });
 });
+
+// ── 28. v3.0.1 adversarial polish guards ───────────────────────────────────
+
+describe('v3.0.1 adversarial polish guards', () => {
+  it('preserves manual flex swap across Share Link -> open -> Undo', () => {
+    let s = fresh();
+    for (const b of ['kalista', 'azir', 'rumble', 'skarner', 'ezreal', 'hwei']) s = act(s, b);
+    s = act(s, 'gragas'); // BP1 -> TOP by default
+    s = swapRoles(s, 'blue', 'TOP', 'JGL'); // Coach moves Gragas to JGL
+    expect(activeGame(s).roles.blue.JGL).toBe('gragas');
+    s = act(s, 'ksante'); // RP1
+    s = act(s, 'vi');     // RP2
+    s = act(s, 'leesin'); // BP2 -> pushes Gragas back to TOP
+    const code = packShare(s, 'sandbox-bo5');
+    const decoded = decodeShare(code);
+    expect(decoded.ok).toBe(true);
+    if (!decoded.ok) return;
+    const undone = undo(decoded.series);
+    expect(activeGame(undone).roles.blue.JGL).toBe('gragas');
+    expect(activeGame(undone).roles.blue.TOP).toBeUndefined();
+  });
+
+  it('never promotes a 4th ban into Phase 1 when an earlier ban is unknown, and marks blank objectives missing', () => {
+    const csv = [
+      '# team: Edge Squad (EDG)',
+      'game_id,side,opponent,picks,bans,first_grubs,first_drake,herald_tower,lane_swap,win',
+      'G1,blue,Cloud9,K\'Sante|Vi|Azir|Kai\'Sa|Rell,NotAChamp|Orianna|Ashe|Rumble,,,,,1',
+    ].join('\n');
+    const res = importMatchData(csv);
+    expect(res.profile.bans.blue.map((b) => b.champ)).not.toContain('rumble');
+    expect(res.profile.bans.blue.map((b) => b.champ)).toEqual(['ashe', 'orianna']);
+    expect(res.profile.macro.missing).toEqual(expect.arrayContaining(['grubsPrio', 'firstDrakePrio', 'jgPathTop', 'heraldToTower', 'laneSwap']));
+    expect(res.profile.macro.notes.join(' ')).not.toContain('Even objective split: Voidgrubs 0%');
+  });
+
+  it('rejects zero-pick GRID JSON games instead of awarding DATA-DRIVEN silently', () => {
+    const emptyGrid = JSON.stringify({
+      games: [
+        {
+          id: 'g1',
+          teams: [
+            { name: 'Ghost Team', side: 'blue', players: [] },
+            { name: 'Cloud9', side: 'red', players: [] },
+          ],
+        },
+      ],
+    });
+    expect(() => importMatchData(emptyGrid)).toThrow(/No usable games/i);
+  });
+
+  it('ships the required Riot Games non-endorsement notice in both Desk and Stage Sheet', () => {
+    const root = fileURLToPath(new URL('../../', import.meta.url));
+    expect(readFileSync(`${root}src/App.tsx`, 'utf8')).toContain('RIOT_LEGAL_NOTICE');
+    expect(readFileSync(`${root}src/components/Sheet.tsx`, 'utf8')).toContain('RIOT_LEGAL_NOTICE');
+    expect(readFileSync(`${root}src/data/presets.ts`, 'utf8')).toContain("DRAFTBOOK isn't endorsed by Riot Games");
+  });
+});

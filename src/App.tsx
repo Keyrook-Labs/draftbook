@@ -12,7 +12,7 @@ import { ShareButton } from './components/ShareButton';
 import { SharedBadge } from './components/SharedBadge';
 import { Workbench, type BenchTab } from './components/Workbench';
 import { CHAMPIONS, champ } from './data/champions';
-import { PRESETS, SYNTHETIC_NOTICE } from './data/presets';
+import { PRESETS, RIOT_LEGAL_NOTICE, SYNTHETIC_NOTICE } from './data/presets';
 import { saveComparisonPair } from './engine/branchDiff';
 import {
   act,
@@ -485,6 +485,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           onDropSwap={(a, b) => run((s) => swapRoles(s, 'red', a, b), `Flex swap: red ${a} ↔ ${b}`)}
         />
       </main>
+
+      <footer className="legal-bar" aria-label="Legal notice">
+        <span>{RIOT_LEGAL_NOTICE}</span>
+      </footer>
 
       {modal && (
         <JsonModal
