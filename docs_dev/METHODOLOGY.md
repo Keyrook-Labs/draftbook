@@ -2,7 +2,7 @@
 
 Every number on the desk comes from the formulas below. They are implemented in
 `src/engine/`, are fully deterministic (same input, same output), and are covered
-by the Vitest suite (145 tests as of v2.7: 141 in `src/engine/draft.test.ts`,
+by the Vitest suite (165 tests as of v2.8: 161 in `src/engine/draft.test.ts`,
 one server render of the stage sheet in `src/components/sheet.test.ts`, and three
 for the report download and its two buttons in `src/components/export.test.ts`).
 There is no LLM, no randomness and no network call.
@@ -127,7 +127,8 @@ picks over if needed (§15), and must not be needed by a later game (§1).
 | Blind risk during Pick Phase 1: open counters still available | −2 each, max −8 |
 | Safe blind pick (no open counters) | +3 |
 
-Ties are broken alphabetically by champion id, so the ranking is stable.
+Ties are broken alphabetically by champion id, so the ranking is stable. The
+desk lists the top five, and `1`–`5` lock them (§19).
 
 ### Step and Play out
 
@@ -420,7 +421,8 @@ out, in order, with Step (§4) under the mode being forecast. Columns that depen
 on an unfinished draft are drawn dashed. The projection follows the coach's
 ranking, so it is one plausible series, not a probability. Bans never lock, so a
 champion banned in every game stays open. Forecasting another mode does not switch
-the series, so it works even where the switch would be refused (§1).
+the series, so it works even where the switch would be refused (§1). **Sim to
+G5** (§18) puts the projected line on the desk.
 
 The view always computes Hard, Soft for our team and Soft for the opponent,
 whatever mode the series is in. A cell is gold with at most one champion more
@@ -492,3 +494,61 @@ import label) is flattened, length-capped and escaped, so Markdown formatting,
 HTML, table pipes, `$` math, `@mentions` and bare links are all inert. Control
 and bidirectional-override characters are removed. The file carries no
 timestamp, so the same series always gives the same report.
+
+## 17. Counter-draft alert (v2.8)
+
+`flexCounterAlert` in `src/engine/flex.ts`, with its inputs gathered by
+`opponentFlexAlert` in `src/engine/macro.ts`. It appears while any opponent pick
+in the game shown is still ambiguous (§15), and lists those picks with the most
+open lanes first. A game with a result gets no alert.
+
+- **Candidates**: champions not used in this game, not Fearless-locked for us or
+  needed by a later game (§1), and able to take one of our open roles (flex picks
+  may move, §15). Off-meta champions count only if someone on our roster plays
+  them. When our pick is on the clock they follow the coach's ranking (§4);
+  otherwise our pool tier, then meta tier.
+- **Sound**: no opponent pick counters it. **Unpunishable**: no champion the
+  opponent could still draft into an open role counters it.
+- **Neutralizer**: a sound candidate that counters one of the ambiguous picks,
+  trying the most flexible pick first. Before Ban Phase 2 it must also be
+  unpunishable.
+- **Safe blind**: with no neutralizer, the first candidate that is sound and
+  unpunishable.
+- **Advice**: before Ban Phase 2, `delay blind lane counter until Phase 2`, then
+  the suggestion if there is one. From Ban Phase 2, the suggestion alone, or with
+  none, `hold your lane counter for the last pick` (`draft for the comp, not the
+  lane matchup` when we have one pick left). With no pick left:
+  `confirm their lanes before load-in`.
+
+"Counters" means the hand-authored counter pairs in `src/data/champions.ts`.
+
+## 18. Sim to G5 (v2.8)
+
+`src/engine/seriesSim.ts`. Every unfinished game is played out in order with
+Play out (§4): the coach's #1 pick or ban at every slot, through the same `act`
+command as a manual lock. Picks already made stand, sides stay as set and no
+result is recorded, so under Hard and Soft Fearless the line is the one the §13
+cliff projects.
+
+- **Locks**: champions Fearless-locked for our team going into the first
+  simulated game, then after each one (`20 → 30 → 40 → 50` on `?demo=mid`). Soft
+  counts our own picks; Standard locks nothing.
+- **Dry pools**: a role whose Signature and Comfort champions are all locked
+  going into the final game. Pocket picks do not count. It is read from the
+  scouting on screen, so a profile imported during the preview is judged on its
+  own pools.
+- **Read-only**: the preview refuses anything that would change a draft, a
+  result, the Fearless mode or the format. Storage, share links, exports and the
+  stage sheet keep your own draft. Notes, saved branches and imported scouting
+  made during the preview are kept when you undo it.
+- **Undo**: `Z`, **Undo** or **Undo Sim** restores the drafts, mode, format and
+  active game from before the simulation.
+
+## 19. Stage hotkeys (v2.8)
+
+`src/engine/hotkeys.ts` reads one key press together with what has focus.
+`1`–`5` (number row by physical key, or numpad) lock the coach's ranked call,
+`Shift`+`1`–`5` filter the pool by role, `0` clears the filter and `/` focuses
+champion search. It does nothing while a text field, dropdown or dialog has the
+keyboard, with `Ctrl`, `⌘` or `Alt` held, or during input-method composition. An
+auto-repeated digit never locks.

@@ -38,10 +38,12 @@ import {
   undo,
 } from './engine/draft';
 import { boardKey, resolveHighlight, type HighlightChoice } from './engine/highlight';
-import { autoFill, depletionAlerts, evaluate, pinchBanTargets, poolStatus, recommend, recommendNextSlot, seriesAttrition, tacticalCallout } from './engine/macro';
+import { stageHotkey } from './engine/hotkeys';
+import { autoFill, depletionAlerts, evaluate, opponentFlexAlert, pinchBanTargets, poolStatus, recommend, recommendNextSlot, seriesAttrition, tacticalCallout } from './engine/macro';
 import { applyScoutProfile } from './engine/importer';
 import { analyzePoolSurvival } from './engine/poolSurvival';
-import { ROLES, type FearlessMode, type Role, type Side } from './engine/types';
+import { simRange } from './engine/seriesSim';
+import type { FearlessMode, Role, Side } from './engine/types';
 import { useSeries } from './state';
 
 const GRID_COLS = 15;
@@ -64,14 +66,24 @@ export default function App() {
   const store = useSeries();
   return (
     <>
-      {route === 'sheet' ? <Sheet series={store.series} preset={store.preset} flash={store.flash} toast={store.toast} /> : <Desk store={store} />}
+      {route === 'sheet' ? (
+        <Sheet
+          series={store.draft}
+          preset={store.preset}
+          flash={store.flash}
+          toast={store.toast}
+          note={store.sim ? `Your draft · the ${simRange(store.sim)} sim is not on this sheet` : undefined}
+        />
+      ) : (
+        <Desk store={store} />
+      )}
       {store.linkError && <LinkNotice reason={store.linkError} onDismiss={store.dismissLinkError} />}
     </>
   );
 }
 
 function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
-  const { series, run, preset, loadPreset, toast, setSeries, flash, demo, shared, keepShared, hasSaved, conflict, dismissConflict } = store;
+  const { series, run, preset, loadPreset, toast, setSeries, replaceSeries, draft, sim, simulate, undoSim, flash, demo, shared, keepShared, hasSaved, conflict, dismissConflict } = store;
   const [query, setQuery] = useState('');
   const [role, setRole] = useState<Role | null>(null);
   const [choice, setChoice] = useState<HighlightChoice | null>(null);
@@ -97,6 +109,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const ranks = useMemo(() => new Map(recs.map((r, i) => [r.champ, i + 1])), [recs]);
   const attrition = useMemo(() => seriesAttrition(series), [series]);
   const callout = useCallback((id: string) => tacticalCallout(series, id), [series]);
+  const flexAlert = useMemo(() => opponentFlexAlert(series, ranking), [series, ranking]);
 
   const tiles: TileInfo[] = useMemo(() => {
     const relevant = step?.kind === 'ban' ? other(actor) : actor;
@@ -136,8 +149,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
 
   // ── Commands ──
   const lock = useCallback(
-    (id: string) => {
-      const ok = run((s) => act(s, id));
+    (id: string, note?: string) => {
+      const ok = run((s) => act(s, id), note);
       if (ok) {
         setQuery('');
         setChoice(null);
@@ -145,6 +158,28 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
     },
     [run],
   );
+
+  /** Lock coach recommendation `slot` (0 is #1): the stage hotkeys 1–5. */
+  const lockCall = useCallback(
+    (slot: number) => {
+      const r = recs[slot];
+      if (r && step) lock(r.champ, `${step.label} · ${champ(r.champ).name} (coach #${slot + 1}) · Z undoes`);
+    },
+    [recs, step, lock],
+  );
+
+  const onSimulate = useCallback(() => {
+    if (!simulate()) return;
+    setQuery('');
+    setChoice(null);
+    setSwapSel(null);
+  }, [simulate]);
+
+  /** Z and the Undo button take back a whole simulation, or else one draft step. */
+  const undoLast = useCallback(() => {
+    if (sim) undoSim();
+    else run(undo);
+  }, [sim, undoSim, run]);
 
   const stepNext = useCallback(() => {
     let msg = '';
@@ -255,22 +290,25 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         }
         return;
       }
-      if (inSearch || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === '/') {
+      // 1–5, / and the role filter. The helper leaves typing (the search box included) and modifiers alone.
+      const hot = stageHotkey(e, { tag: t.tagName, editable: t.isContentEditable, modal: jsonOpen });
+      if (hot) {
         e.preventDefault();
-        searchRef.current?.focus();
-      } else if (/^[0-5]$/.test(e.key)) {
-        const n = Number(e.key);
-        setRole(n === 0 ? null : ROLES[n - 1]);
-      } else if (e.key.toLowerCase() === 'z') {
-        run(undo);
+        if (hot.action === 'lock') lockCall(hot.slot);
+        else if (hot.action === 'role') setRole(hot.role);
+        else searchRef.current?.focus();
+        return;
+      }
+      if (inSearch || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === 'z') {
+        undoLast();
       } else if (e.key.toLowerCase() === 'n') {
         stepNext();
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [hl, setHl, actionable, tiles, lock, run, jsonOpen, stepNext, dismissConflict]);
+  }, [hl, setHl, actionable, tiles, lock, lockCall, undoLast, jsonOpen, stepNext, dismissConflict]);
 
   const canBanNow = !!step && step.kind === 'ban' && actor === 'home';
 
@@ -295,7 +333,17 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             </option>
           ))}
         </select>
-        {shared ? (
+        {sim ? (
+          <span className="synthetic shared sim" title="Every unfinished game drafted with the coach's #1 picks and bans. A read-only preview: nothing here is saved, shared or exported.">
+            Sim {simRange(sim)}
+            <span>
+              Not saved ·{' '}
+              <button className="keep" onClick={undoSim} title="Return to your draft (Z)">
+                Undo
+              </button>
+            </span>
+          </span>
+        ) : shared ? (
           <SharedBadge
             imported={!!series.away.source}
             dataNotice={series.away.source ? `${series.away.name} pools come from imported ${series.away.source.label}; other data is synthetic.` : SYNTHETIC_NOTICE}
@@ -335,14 +383,14 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
         </div>
         <span className="vsep" />
         <div className="actions">
-          <button className="tbtn" onClick={() => run(undo)} disabled={g.actions.length === 0} title="Undo last draft step (Z)">
+          <button className="tbtn" onClick={undoLast} disabled={!sim && g.actions.length === 0} title={sim ? 'Undo the simulation (Z)' : 'Undo last draft step (Z)'}>
             <Undo2 size={13} /> Undo <span className="kbd">Z</span>
           </button>
           <button className="tbtn" onClick={() => setJsonOpen(true)} title="Series JSON export/import, and match-data import (GRID JSON / Pro CSV)">
             <Braces size={13} /> JSON
           </button>
-          <ShareButton series={series} preset={preset} flash={flash} />
-          <BriefButton series={series} flash={flash} label="Discord Brief" />
+          <ShareButton series={draft} preset={preset} flash={flash} />
+          <BriefButton series={draft} flash={flash} label="Discord Brief" />
           <button className="tbtn primary" onClick={() => (window.location.hash = '#/sheet')} title="Open printable A4 stage sheet">
             <Printer size={13} /> Stage sheet
           </button>
@@ -368,6 +416,8 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             onWinner={(w) => run((s) => setWinner(s, s.active, w))}
             onStep={stepNext}
             onPlayOut={playOut}
+            sim={sim}
+            onUndoSim={undoSim}
           />
           <ChampionPool
             tiles={tiles}
@@ -397,6 +447,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
             survival={survival}
             attrition={attrition}
             canBanNow={canBanNow}
+            flexAlert={flexAlert}
+            sim={sim}
+            onSimulate={onSimulate}
+            onUndoSim={undoSim}
             onLock={lock}
             onSaveBranch={(label) => run((s) => saveBranch(s, label), 'Branch saved')}
             onLoadBranch={(id) => run((s) => loadBranch(s, id), 'Branch loaded')}
@@ -419,10 +473,10 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
 
       {jsonOpen && (
         <JsonModal
-          series={series}
+          series={draft}
           onClose={() => setJsonOpen(false)}
           onImport={(s) => {
-            setSeries(s);
+            replaceSeries(s);
             setJsonOpen(false);
             flash('Series imported');
           }}

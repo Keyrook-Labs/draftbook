@@ -10,12 +10,13 @@ import {
   gamePicks,
   laterUse,
   other,
+  otherSide,
   roleOf,
   sideOfTeam,
   teamOnSide,
   teamProfile,
 } from './draft';
-import { CONCEALMENT_POINTS, concealment, previewFlex, seatPick } from './flex';
+import { CONCEALMENT_POINTS, concealment, flexCounterAlert, previewFlex, seatPick, type FlexAlert, type FlexOption } from './flex';
 import {
   ROLES,
   ROLE_NAMES,
@@ -825,6 +826,56 @@ export function tacticalCallout(series: Series, champId: string, gi = series.act
     }
   }
   return out;
+}
+
+// ── Opponent flex-bluff counter alert ───────────────────────────────────────
+
+/** Our pool first (Signature → Pocket), then meta tier: the order for a call made outside our pick turn. */
+function rosterOrder(series: Series, team: TeamKey): string[] {
+  const weight = new Map(CHAMPIONS.map((c) => {
+    const tier = poolTierOf(series, team, c.id);
+    return [c.id, tier ? TIER_W[tier] : 0];
+  }));
+  return CHAMPIONS.slice()
+    .sort((a, b) => weight.get(b.id)! - weight.get(a.id)! || a.tier - b.tier || a.id.localeCompare(b.id))
+    .map((c) => c.id);
+}
+
+/**
+ * Counter-draft call for game `gi` while the opponent still hides a lane, or
+ * null, which is also the answer once the game has a result. `ranked` is the coach's ranking for the slot on the clock in that game;
+ * the suggested pick follows it when the slot is our pick. Off-meta champions
+ * nobody on our roster plays are never suggested.
+ */
+export function opponentFlexAlert(series: Series, ranked: readonly { champ: string }[] = [], gi = series.active): FlexAlert | null {
+  const g = series.games[gi];
+  if (g.winner) return null;
+  const side = sideOfTeam(g, 'home');
+  const theirSide = otherSide(side);
+  const step = currentStep(g);
+  const used = new Set(g.actions);
+  const locks = fearlessLocks(series, gi, 'home');
+  const theirLocks = fearlessLocks(series, gi, 'away');
+  const mine = g.roles[side];
+  const theirs = g.roles[theirSide];
+
+  const ourPick = step?.kind === 'pick' && step.side === side && ranked.length > 0;
+  const options = (ourPick ? ranked.map((r) => r.champ) : rosterOrder(series, 'home')).flatMap((id): FlexOption[] => {
+    if (used.has(id) || locks.has(id) || laterUse(series, gi, 'home', id)) return [];
+    if (champ(id).tier === 3 && !poolTierOf(series, 'home', id)) return [];
+    const role = seatedRole(mine, id);
+    return role ? [{ champ: id, role }] : [];
+  });
+
+  return flexCounterAlert({
+    tag: series.away.tag,
+    theirPicks: gamePicks(g)[theirSide],
+    theirRoles: theirs,
+    picksLeft: DRAFT_SEQUENCE.slice(g.actions.length).filter((s) => s.kind === 'pick' && s.side === side).length,
+    phase1: g.actions.length < DRAFT_SEQUENCE.findIndex((s) => s.phase === 'Ban Phase 2'),
+    options,
+    theirOpen: CHAMPIONS.filter((c) => !used.has(c.id) && !theirLocks.has(c.id) && seatPick(theirs, c.id)).map((c) => c.id),
+  });
 }
 
 // ── Bo3/Bo5 cumulative Fearless attrition ───────────────────────────────────

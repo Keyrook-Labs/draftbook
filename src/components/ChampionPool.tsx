@@ -74,10 +74,10 @@ export function ChampionPool(p: Props) {
             ALL<sup>0</sup>
           </button>
           {ROLES.map((r, i) => (
-            <button key={r} aria-pressed={p.role === r} onClick={() => p.setRole(p.role === r ? null : r)} title={`${r} (${i + 1})`}>
+            <button key={r} aria-pressed={p.role === r} onClick={() => p.setRole(p.role === r ? null : r)} title={`${r} (Shift+${i + 1})`}>
               <RoleCrest role={r} size={11} />
               {r}
-              <sup>{i + 1}</sup>
+              <sup>⇧{i + 1}</sup>
             </button>
           ))}
         </div>

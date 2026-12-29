@@ -9,7 +9,7 @@ things that exist in the repo or in the work behind it.
 | File | Purpose |
 |---|---|
 | `.idea/runConfigurations/Dev_Server.xml` | npm run configuration for `npm run dev` (Vite dev server) |
-| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 145 tests) |
+| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 165 tests) |
 | `.idea/runConfigurations/Build_Pages.xml` | npm run configuration for `npm run build:pages` (GitHub Pages bundle in `docs/`) |
 | `.junie/guidelines.md` | Project guidelines that Junie reads before working: architecture, invariants, CSS rules, test commands |
 

@@ -1,5 +1,6 @@
-import { ArrowLeftRight, FastForward, StepForward, Trophy } from 'lucide-react';
+import { ArrowLeftRight, FastForward, StepForward, Trophy, Undo2 } from 'lucide-react';
 import { DRAFT_SEQUENCE, currentStep, gamePicks, isComplete, seriesScore, sideOfTeam, teamOnSide } from '../engine/draft';
+import { simRange, type SeriesSim } from '../engine/seriesSim';
 import { turnKeyOf } from '../engine/turnClock';
 import type { Series, TeamKey } from '../engine/types';
 import { TurnClock } from './TurnClock';
@@ -13,15 +14,19 @@ interface Props {
   onStep: () => void;
   /** Auto-play the rest of the active game with the #1 recommendation at every slot. */
   onPlayOut: () => void;
+  /** The simulation on the desk, if any: its games are marked and results cannot be recorded. */
+  sim: SeriesSim | null;
+  onUndoSim: () => void;
 }
 
-export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onPlayOut }: Props) {
+export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onPlayOut, sim, onUndoSim }: Props) {
   const g = series.games[series.active];
   const step = currentStep(g);
   const score = seriesScore(series);
   const actor = step ? teamOnSide(g, step.side) : null;
   const actorName = actor ? (actor === 'home' ? series.home : series.away).name : null;
   const complete = isComplete(g);
+  const simulated = (n: number) => !!sim?.simulated.includes(n);
 
   return (
     <div className="seriesbar">
@@ -30,7 +35,8 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onP
           const home = sideOfTeam(x, 'home');
           const n = gamePicks(x).blue.length + gamePicks(x).red.length;
           let res = <span className="muted">—</span>;
-          if (x.winner) res = <span className={x.winner === 'home' ? 'w' : 'l'}>{x.winner === 'home' ? 'W' : 'L'}</span>;
+          if (simulated(x.n)) res = <span className="sim">SIM</span>;
+          else if (x.winner) res = <span className={x.winner === 'home' ? 'w' : 'l'}>{x.winner === 'home' ? 'W' : 'L'}</span>;
           else if (x.actions.length > 0 && !isComplete(x)) res = <span className="live">LIVE</span>;
           else if (isComplete(x)) res = <span className="muted">DONE</span>;
           return (
@@ -49,7 +55,12 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onP
           {series.home.tag} <span className="mono">{score.home}–{score.away}</span> {series.away.tag}
         </div>
         <div className="sb-actions">
-          {complete && !g.winner && (
+          {sim && (
+            <button className="tbtn sim-on" onClick={onUndoSim} title={`Undo the ${simRange(sim)} simulation and return to your draft (Z)`}>
+              <Undo2 size={12} /> Undo Sim
+            </button>
+          )}
+          {!sim && complete && !g.winner && (
             <>
               <span className="label">Result</span>
               <button className="tbtn" onClick={() => onWinner('home')}>
@@ -60,7 +71,7 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onP
               </button>
             </>
           )}
-          {g.winner && (
+          {!sim && g.winner && (
             <button className="tbtn" onClick={() => onWinner(null)} title="Clear result">
               Clear result
             </button>
@@ -106,7 +117,7 @@ export function SeriesBar({ series, onSelect, onSwapSides, onWinner, onStep, onP
             </>
           ) : (
             <>
-              Game {g.n} draft locked · <span className="code">20/20</span>
+              Game {g.n} {simulated(g.n) ? 'simulated' : 'draft locked'} · <span className="code">20/20</span>
             </>
           )}
         </span>

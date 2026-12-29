@@ -114,6 +114,91 @@ export function previewFlex(roles: RoleMap, champId: string): FlexRead {
   return readFlex([...champsOn(roles), champId], roles).find((r) => r.champ === champId)!;
 }
 
+/** Picks on one side whose lane is still open, most lanes first, then in the order of `picks`. */
+export function unresolvedFlex(picks: readonly string[], roles: RoleMap = {}): FlexRead[] {
+  return readFlex(picks, roles)
+    .filter((f) => f.ambiguous)
+    .sort((a, b) => b.possibleRoles.length - a.possibleRoles.length);
+}
+
+/** A champion we could lock now, in the role it would take. */
+export interface FlexOption {
+  champ: string;
+  role: Role;
+}
+
+export interface FlexAlert {
+  /** Their picks whose lane is still open, most lanes first. */
+  threats: FlexRead[];
+  /**
+   * A pick of ours that holds up whichever lanes they take: a `neutralizer` is
+   * strong into one of those picks, a `safe-blind` leaves them no counter.
+   */
+  answer: (FlexOption & { kind: 'neutralizer' | 'safe-blind'; counters: string | null }) | null;
+  /** "APX flexing Maokai (TOP/JGL/SUP)" */
+  headline: string;
+  /** "delay blind lane counter until Phase 2 · safe blind: Sejuani (JGL)" */
+  advice: string;
+}
+
+export interface FlexAlertInput {
+  /** The other team's tag. */
+  tag: string;
+  /** Their picks in draft order, and the role map holding them. */
+  theirPicks: readonly string[];
+  theirRoles: RoleMap;
+  /** Our picks still to make in this game. */
+  picksLeft: number;
+  /** True until Ban Phase 2 starts: they still have picks that can settle their lanes. */
+  phase1: boolean;
+  /** Champions we could lock into an open role, best first. */
+  options: readonly FlexOption[];
+  /** Champions they could still draft into an open role, to judge whether a blind pick is safe. */
+  theirOpen: readonly string[];
+}
+
+const strongInto = (a: string, b: string) => champ(a).counters.includes(b);
+
+/**
+ * The counter-draft call while the other side still hides a lane, or null once
+ * every lane of theirs can be read. No pick of theirs is strong into the
+ * suggested champion. In Phase 1 it must also leave them no counter, because
+ * the advice is not to commit a lane counter yet.
+ */
+export function flexCounterAlert(input: FlexAlertInput): FlexAlert | null {
+  const threats = unresolvedFlex(input.theirPicks, input.theirRoles);
+  if (!threats.length) return null;
+  const headline = `${input.tag} flexing ${threats.map((t) => `${champ(t.champ).name} (${t.possibleRoles.join('/')})`).join(', ')}`;
+  if (!input.picksLeft) return { threats, answer: null, headline, advice: 'confirm their lanes before load-in' };
+
+  const sound = input.options.filter((o) => !input.theirPicks.some((id) => strongInto(id, o.champ)));
+  const unpunishable = (o: FlexOption) => !input.theirOpen.some((id) => strongInto(id, o.champ));
+  const pool = input.phase1 ? sound.filter(unpunishable) : sound;
+  let answer: FlexAlert['answer'] = null;
+  for (const t of threats) {
+    const hit = pool.find((o) => strongInto(o.champ, t.champ));
+    if (hit) {
+      answer = { ...hit, kind: 'neutralizer', counters: t.champ };
+      break;
+    }
+  }
+  if (!answer) {
+    const blind = sound.find(unpunishable);
+    if (blind) answer = { ...blind, kind: 'safe-blind', counters: null };
+  }
+
+  const pick = answer ? `${champ(answer.champ).name} (${answer.role})` : '';
+  const call = !answer ? '' : answer.counters ? `neutralizer: ${pick} counters ${champ(answer.counters).name}` : `safe blind: ${pick}`;
+  const wait = input.phase1
+    ? 'delay blind lane counter until Phase 2'
+    : answer
+      ? ''
+      : input.picksLeft > 1
+        ? 'hold your lane counter for the last pick'
+        : 'draft for the comp, not the lane matchup';
+  return { threats, answer, headline, advice: [wait, call].filter(Boolean).join(' · ') };
+}
+
 /** Coach points for a Pick Phase 1 pick that still hides its lane. */
 export const CONCEALMENT_POINTS = 5;
 

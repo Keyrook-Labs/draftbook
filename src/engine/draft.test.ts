@@ -15,6 +15,7 @@ import {
   createSeries,
   currentStep,
   deleteBranch,
+  gameBans,
   fearlessConflicts,
   fearlessLocks,
   fromJSON,
@@ -22,6 +23,7 @@ import {
   isComplete,
   loadBranch,
   lockProvenance,
+  picksByTeam,
   playGame,
   saveBranch,
   setActive,
@@ -29,6 +31,7 @@ import {
   setMode,
   setWinner,
   seriesScore,
+  sideOfTeam,
   swapRoles,
   swapSides,
   toJSON,
@@ -43,6 +46,7 @@ import {
   depletionAlerts,
   evaluate,
   objectiveRadar,
+  opponentFlexAlert,
   pinchBanTargets,
   pinchValue,
   pinchWatch,
@@ -77,7 +81,9 @@ import {
   turnKeyOf,
   urgencyOf,
 } from './turnClock';
-import { previewFlex, readFlex, seatPick, sideFlex } from './flex';
+import { flexCounterAlert, previewFlex, readFlex, seatPick, sideFlex, unresolvedFlex } from './flex';
+import { stageHotkey } from './hotkeys';
+import { dryPools, lockTrail, revertSimulation, sameDrafts, simRange, simulateRemainingSeries } from './seriesSim';
 import { boardKey, resolveHighlight, type HighlightInput } from './highlight';
 import { analyzePoolSurvival, sheetPinchBans, survivalStatus } from './poolSurvival';
 import {
@@ -1209,7 +1215,7 @@ describe('dataset and anti-AI-slop CSS hygiene', () => {
   it('keeps the engine free of React and browser globals', () => {
     const dir = fileURLToPath(new URL('.', import.meta.url));
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'flex.ts', 'highlight.ts', 'macro.ts', 'poolSurvival.ts', 'seriesReport.ts', 'turnClock.ts']));
+    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'flex.ts', 'highlight.ts', 'hotkeys.ts', 'macro.ts', 'poolSurvival.ts', 'seriesReport.ts', 'seriesSim.ts', 'turnClock.ts']));
     for (const f of files) {
       const src = readFileSync(`${dir}${f}`, 'utf8');
       expect(src).not.toMatch(/from ['"]react|\b(window|document|navigator|localStorage|performance)\.|\bsetInterval\b|Date\.now|Math\.random/);
@@ -2117,5 +2123,325 @@ describe('Bo5 coaching report', () => {
     expect(named('../../etc/passwd', 'a<b>:"c"|d?*')).toBe('draftbook-etc-passwd-vs-a-b-c-d-report.md');
     expect(named('🔥', '   ')).toBe('draftbook-home-vs-away-report.md');
     expect(named('Đội Tuyển Số 1', 'x'.repeat(200))).toBe(`draftbook-đội-tuyển-số-1-vs-${'x'.repeat(40)}-report.md`);
+  });
+});
+
+// ── 22. Sim to G5: the series attrition simulator (seriesSim.ts) ───────────
+
+const MODES = ['hard', 'soft', 'standard'] as const;
+
+/** Every preset, as loaded and from an empty board, in Bo3 and Bo5 under all three modes. */
+function presetMatrix(): { name: string; series: Series }[] {
+  return PRESETS.flatMap((p) => {
+    const loaded = p.build();
+    const empty = createSeries({ id: loaded.id, title: loaded.title, format: loaded.format, home: loaded.home, away: loaded.away });
+    return ([loaded, empty] as const).flatMap((base) =>
+      ([3, 5] as const).flatMap((format) =>
+        MODES.map((mode) => ({ name: `${p.id} ${base === loaded ? 'loaded' : 'empty'} Bo${format} ${mode}`, series: setMode(setFormat(base, format), mode) })),
+      ),
+    );
+  });
+}
+
+/** The Fearless rules checked from first principles, not through the engine's own conflict finder. */
+function expectLegalSeries(s: Series, name: string) {
+  const taken = { home: new Set<string>(), away: new Set<string>() };
+  for (const g of s.games) {
+    expect(new Set(g.actions).size, `${name} G${g.n} repeats a champion`).toBe(g.actions.length);
+    for (const team of ['home', 'away'] as const) {
+      const rival = team === 'home' ? 'away' : 'home';
+      const side = sideOfTeam(g, team);
+      // What this team cannot pick, and so what the other cannot usefully ban.
+      const lockedFor = (t: typeof team) => (s.mode === 'hard' ? [...taken.home, ...taken.away] : s.mode === 'soft' ? [...taken[t]] : []);
+      for (const id of picksByTeam(g, team)) expect(lockedFor(team), `${name} G${g.n} ${team} picks ${id}`).not.toContain(id);
+      for (const id of gameBans(g)[side]) expect(lockedFor(rival), `${name} G${g.n} ${team} bans ${id}`).not.toContain(id);
+    }
+    for (const team of ['home', 'away'] as const) for (const id of picksByTeam(g, team)) taken[team].add(id);
+  }
+}
+
+describe('series attrition simulator (Sim to G5)', () => {
+  const apex = buildPreset('c9-vs-apx-bo5');
+
+  it('drafts every unfinished game with zero Fearless violations: every preset, Bo3 and Bo5, Hard, Soft and Standard', () => {
+    const matrix = presetMatrix();
+    expect(matrix).toHaveLength(PRESETS.length * 2 * 2 * 3);
+    for (const { name, series } of matrix) {
+      const before = toJSON(series);
+      const sim = simulateRemainingSeries(series);
+      expect(toJSON(series), name).toBe(before);
+      expect(sim.series.games.every(isComplete), name).toBe(true);
+      expect(sim.simulated, name).toEqual(series.games.filter((g) => !isComplete(g)).map((g) => g.n));
+      expect(fearlessConflicts(sim.series), name).toEqual([]);
+      expectLegalSeries(sim.series, name);
+      reloads(sim.series);
+      // Picks already made stand; sides and results are left alone.
+      sim.series.games.forEach((g, i) => {
+        const was = series.games[i];
+        expect(g.actions.slice(0, was.actions.length), name).toEqual(was.actions);
+        expect([g.blueTeam, g.winner], name).toEqual([was.blueTeam, was.winner]);
+      });
+    }
+  });
+
+  it('locks exactly 50 champions after five Hard Fearless games: 10 → 20 → 30 → 40 → 50', () => {
+    const sim = simulateRemainingSeries(fresh(5));
+    expect(sim.games.map((g) => g.lockedBefore.home)).toEqual([0, 10, 20, 30, 40]);
+    expect(sim.games.map((g) => g.lockedAfter.away)).toEqual([10, 20, 30, 40, 50]);
+    expect(lockTrail(sim)).toEqual([0, 10, 20, 30, 40, 50]);
+    const picks = sim.series.games.flatMap((g) => [...gamePicks(g).blue, ...gamePicks(g).red]);
+    expect([picks.length, new Set(picks).size, fearlessLocks(sim.series, 5, 'home').size]).toEqual([50, 50, 50]);
+    expect([simRange(sim), sim.series.active]).toEqual(['G1→G5', 4]);
+    expect(lockTrail(simulateRemainingSeries(fresh(3)))).toEqual([0, 10, 20, 30]);
+    // Soft locks each team's own five a game; Standard locks nothing.
+    const soft = simulateRemainingSeries(fresh(5, 'soft'));
+    expect([lockTrail(soft, 'home'), lockTrail(soft, 'away')]).toEqual([[0, 5, 10, 15, 20, 25], [0, 5, 10, 15, 20, 25]]);
+    expect(lockTrail(simulateRemainingSeries(fresh(5, 'standard')))).toEqual([0, 0, 0, 0, 0, 0]);
+  });
+
+  it('collapses the Apex Bo5 from 20 locks to 50 across G3, G4 and G5', () => {
+    const sim = simulateRemainingSeries(apex);
+    expect([sim.simulated, simRange(sim), lockTrail(sim)]).toEqual([[3, 4, 5], 'G3→G5', [20, 30, 40, 50]]);
+    expect(sim.series.active).toBe(4);
+    expect(sim.series.games.map((g) => g.winner)).toEqual(['home', 'away', null, null, null]);
+    // The preview's role cliffs are the board's own, now counted from real picks.
+    expect(sim.cliff).toEqual(tier1Cliff(sim.series));
+    expect(sim.cliff.roles.every((r) => r.cells.every((c) => !c.projected))).toBe(true);
+    expect(sim.cliff.first).toEqual(tier1Cliff(apex).first);
+  });
+
+  it('names the pools with no Signature or Comfort pick going into the final game', () => {
+    for (const p of PRESETS) {
+      const sim = simulateRemainingSeries(p.build());
+      const last = sim.series.games.length - 1;
+      for (const team of ['home', 'away'] as const) {
+        const locks = fearlessLocks(sim.series, last, team);
+        for (const player of (team === 'home' ? sim.series.home : sim.series.away).roster) {
+          const listed = sim.dry.some((d) => d.team === team && d.role === player.role);
+          expect(listed, `${p.id} ${team} ${player.role}`).toBe(player.pool.filter((e) => e.tier !== 'Pocket').every((e) => locks.has(e.champ)));
+        }
+      }
+    }
+    const decider = simulateRemainingSeries(buildPreset('c9-vs-icl-bo5-g5'));
+    expect(decider.dry).toEqual([{ team: 'home', role: 'MID' }, { team: 'away', role: 'TOP' }]);
+    // A scouting profile swapped in during the preview is judged on its own pools, not the old opponent's.
+    const rescouted = applyScoutProfile(decider.series, buildPreset('sandbox-bo5').away);
+    expect(dryPools(rescouted)).toEqual([{ team: 'home', role: 'MID' }, { team: 'away', role: 'JGL' }]);
+  });
+
+  it('agrees with the Tier-1 cliff forecast, repeats exactly, and leaves a finished series alone', () => {
+    for (const p of PRESETS) {
+      for (const mode of ['hard', 'soft'] as const) {
+        const series = setMode(p.build(), mode);
+        const sim = simulateRemainingSeries(series);
+        expect(sim.series.games).toEqual(projectSeries(series, mode).games);
+        expect(simulateRemainingSeries(series)).toEqual(sim);
+        const again = simulateRemainingSeries(sim.series);
+        expect([again.simulated, lockTrail(again)]).toEqual([[], []]);
+        expect(again.series).toBe(sim.series);
+      }
+    }
+  });
+
+  it('fills a skipped game without taking what a later, drafted game uses', () => {
+    const skipped = playGame(apex, 3, G4);
+    const sim = simulateRemainingSeries(skipped);
+    expect([sim.simulated, simRange(sim)]).toEqual([[3, 5], 'G3, G5']);
+    expect(sim.series.games[3]).toEqual(skipped.games[3]);
+    expect(fearlessConflicts(sim.series)).toEqual([]);
+    expectLegalSeries(sim.series, 'skipped G3');
+  });
+
+  it('undoes completely: in one revert, or one Undo at a time, back to the exact starting series', () => {
+    for (const { name, series } of presetMatrix()) {
+      const sim = simulateRemainingSeries(series);
+      expect(revertSimulation(sim.series, sim), name).toEqual(series);
+      let s = sim.series;
+      for (let gi = s.games.length - 1; gi >= 0; gi--) {
+        s = setActive(s, gi);
+        while (activeGame(s).actions.length > series.games[gi].actions.length) s = undo(s);
+      }
+      expect(setActive(s, series.active), name).toEqual(series);
+    }
+  });
+
+  it('reverts over hand-moved roles, and keeps notes and branches made during the preview', () => {
+    let s = demoMidSeries();
+    s = swapRoles(s, 'red', 'MID', 'TOP');
+    s = swapRoles(s, 'blue', 'SUP', 'BOT');
+    const sim = simulateRemainingSeries(s);
+    const during = saveBranch({ ...sim.series, notes: 'hold Azir for G5' }, 'sim line');
+    const back = revertSimulation(during, sim);
+    expect(back.games).toBe(s.games);
+    expect([back.active, back.mode, back.format]).toEqual([s.active, s.mode, s.format]);
+    expect([back.notes, back.branches.map((b) => b.label)]).toEqual(['hold Azir for G5', ['sim line']]);
+    reloads(back);
+  });
+
+  it('tells draft edits, which a preview refuses, from viewing and note taking, which it allows', () => {
+    const sim = simulateRemainingSeries(apex).series;
+    for (const allowed of [setActive(sim, 2), { ...sim, notes: 'x' }, saveBranch(sim, 'plan'), setFormat(sim, 5), swapRoles(sim, 'blue', 'TOP', 'TOP')]) {
+      expect(sameDrafts(sim, allowed)).toBe(true);
+    }
+    for (const refusedEdit of [undo(sim), swapRoles(sim, 'blue', 'TOP', 'JGL'), setMode(sim, 'soft'), setFormat(sim, 3), setWinner(sim, 4, 'home')]) {
+      expect(sameDrafts(sim, refusedEdit)).toBe(false);
+    }
+  });
+
+  it('survives random mid-series states: drafted out of order, roles swapped, sides flipped', () => {
+    const random = (seed: number) => (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+    let simulatedGames = 0;
+    for (let seed = 1; seed <= 60; seed++) {
+      const pick = random(seed * 104729);
+      const one = <T>(list: readonly T[]) => list[pick(list.length)];
+      let s = fresh(one([3, 5] as const), one(MODES));
+      for (let i = pick(80); i > 0; i--) {
+        try {
+          const legal = CHAMPIONS.filter((c) => canAct(s, c.id).ok);
+          const move = one(['act', 'act', 'act', 'act', 'act', 'undo', 'game', 'roles', 'sides'] as const);
+          if (move === 'act' && legal.length) s = act(s, one(legal).id);
+          else if (move === 'undo') s = undo(s);
+          else if (move === 'game') s = setActive(s, pick(s.games.length));
+          else if (move === 'roles') s = swapRoles(s, one(['blue', 'red'] as const), one(ROLES), one(ROLES));
+          else if (move === 'sides') s = swapSides(s);
+        } catch (e) {
+          expect(e).toBeInstanceOf(DraftError);
+        }
+      }
+      const sim = simulateRemainingSeries(s);
+      simulatedGames += sim.simulated.length;
+      expect(fearlessConflicts(sim.series), `seed ${seed}`).toEqual([]);
+      expectLegalSeries(sim.series, `seed ${seed}`);
+      reloads(sim.series);
+      expect(revertSimulation(sim.series, sim), `seed ${seed}`).toEqual(s);
+    }
+    expect(simulatedGames).toBeGreaterThan(200);
+  });
+});
+
+// ── 23. Opponent flex-bluff counter alert ──────────────────────────────────
+
+describe('opponent flex counter alert', () => {
+  const apex = buildPreset('c9-vs-apx-bo5'); // G3: C9 blue at BP1
+  const alertOn = (s: Series) => opponentFlexAlert(s, recommend(s, CHAMPIONS.length));
+  const line = (s: Series) => {
+    const a = alertOn(s);
+    return a && `${a.headline} · ${a.advice}`;
+  };
+  const draft = (s: Series, ...ids: string[]) => ids.reduce(act, s);
+
+  it('fires the moment the opponent holds a flex pick, naming every lane still open', () => {
+    expect(alertOn(apex)).toBeNull();
+    expect(alertOn(draft(apex, 'gragas'))).toBeNull(); // our own flex is not their alert
+    const s = draft(apex, 'alistar', 'maokai');
+    expect(line(s)).toBe('APX flexing Maokai (TOP/JGL/SUP) · delay blind lane counter until Phase 2 · safe blind: Ashe (BOT)');
+  });
+
+  it('narrows as the opponent fills lanes and clears once every lane can be read or the game is over', () => {
+    let s = draft(apex, 'alistar', 'maokai', 'jarvan'); // RP2 takes the jungle
+    expect(alertOn(s)!.headline).toBe('APX flexing Maokai (TOP/SUP)');
+    const filled = draft(s, 'aphelios', 'syndra', 'leona'); // RP3 takes support
+    expect(sideFlex(activeGame(filled).roles.red).some((f) => f.ambiguous)).toBe(false);
+    expect(alertOn(filled)).toBeNull();
+    expect(alertOn(undo(filled))!.headline).toBe('APX flexing Maokai (TOP/SUP)');
+    s = draft(fresh(), 'kalista', 'rumble', 'vi', 'azir', 'rell', 'ksante', 'orianna', 'aatrox'); // one-lane picks only
+    expect(alertOn(s)).toBeNull();
+    // A drafted game can still hide lanes before load-in; a game with a result has nothing left to call.
+    const drafted = autoFill(buildPreset('sandbox-bo5'));
+    expect(alertOn(drafted)).not.toBeNull();
+    expect(alertOn(setWinner(drafted, 0, 'away'))).toBeNull();
+    expect(opponentFlexAlert(buildPreset('c9-vs-icl-bo5-g5'), [], 1)).toBeNull(); // G2, already won by ICL
+  });
+
+  it('lists several hidden lanes, most lanes first, and changes its advice with the draft phase', () => {
+    expect(line(demoMidSeries())).toBe('APX flexing Maokai (TOP/SUP), Aurora (TOP/MID), Ashe (BOT/SUP) · safe blind: Renekton (TOP)');
+    const bp2 = playGame(apex, 2, demoMidSeries().games[2].actions.slice(0, 9));
+    expect(line(bp2)).toContain('APX flexing Maokai (TOP/JGL/SUP), Aurora (TOP/MID) · delay blind lane counter until Phase 2 · safe blind:');
+    // APX's last pick settles every lane on the Apex board; the sandbox ends with two still swappable.
+    expect(line(autoFill(demoMidSeries()))).toBeNull();
+    expect(line(autoFill(buildPreset('sandbox-bo5')))).toBe('NWA flexing Wukong (TOP/JGL), Skarner (TOP/JGL) · confirm their lanes before load-in');
+    // With no safe champion to name, the advice still stands on its own.
+    const bare = { tag: 'APX', theirPicks: ['maokai'], theirRoles: { JGL: 'maokai' }, options: [], theirOpen: [] };
+    expect(flexCounterAlert({ ...bare, picksLeft: 2, phase1: true })!.advice).toBe('delay blind lane counter until Phase 2');
+    expect(flexCounterAlert({ ...bare, picksLeft: 2, phase1: false })!.advice).toBe('hold your lane counter for the last pick');
+    expect(flexCounterAlert({ ...bare, picksLeft: 1, phase1: false })!.advice).toBe('draft for the comp, not the lane matchup');
+    expect(unresolvedFlex(['aurora', 'maokai', 'vi'], { TOP: 'aurora', SUP: 'maokai', JGL: 'vi' }).map((f) => f.champ)).toEqual(['aurora', 'maokai']);
+  });
+
+  it('names a neutralizer that is strong into their flex pick, unless a counter to it is still open', () => {
+    const open = (bans: string[]) => draft(playGame(buildPreset('sandbox-bo5'), 0, bans), 'vi', 'gragas', 'kaisa', 'taliyah');
+    // Renekton and Malphite both punish Aatrox. Banned, he is the call into Gragas.
+    const safe = open(['renekton', 'malphite', 'kalista', 'azir', 'rumble', 'skarner']);
+    expect(alertOn(safe)!.answer).toEqual({ champ: 'aatrox', role: 'TOP', kind: 'neutralizer', counters: 'gragas' });
+    expect(alertOn(safe)!.advice).toBe('delay blind lane counter until Phase 2 · neutralizer: Aatrox (TOP) counters Gragas');
+    const exposed = open(['kalista', 'azir', 'rumble', 'skarner', 'jarvan', 'hwei']);
+    expect(alertOn(exposed)!.answer).toMatchObject({ kind: 'safe-blind', counters: null });
+  });
+
+  it('only suggests a champion we can lock into that role, at every draft step of every preset', () => {
+    let alerts = 0;
+    for (const p of PRESETS) {
+      let s = p.build();
+      while (currentStep(activeGame(s))) {
+        s = autoStep(s);
+        const g = activeGame(s);
+        const ours = sideOfTeam(g, 'home');
+        const theirs = ours === 'blue' ? 'red' : 'blue';
+        const a = alertOn(s);
+        expect(a !== null, `${p.id} step ${g.actions.length}`).toBe(sideFlex(g.roles[theirs]).some((f) => f.ambiguous));
+        if (!a?.answer) continue;
+        alerts++;
+        const { champ: id, role, kind, counters } = a.answer;
+        expect(g.actions).not.toContain(id);
+        expect(fearlessLocks(s, s.active, 'home').has(id)).toBe(false);
+        expect(seatPick(g.roles[ours], id)![role]).toBe(id);
+        for (const threat of gamePicks(g)[theirs]) expect(champ(threat).counters).not.toContain(id);
+        if (kind === 'neutralizer') expect(champ(id).counters).toContain(counters);
+      }
+    }
+    expect(alerts).toBeGreaterThan(20);
+  });
+});
+
+// ── 24. Stage hotkeys (hotkeys.ts) ─────────────────────────────────────────
+
+describe('stage hotkeys', () => {
+  const digit = (n: number, extra: object = {}) => ({ key: String(n), code: `Digit${n}`, ...extra });
+
+  it('lock coach call #1–#5 with 1–5, on the number row or the numpad', () => {
+    for (let n = 1; n <= 5; n++) {
+      expect(stageHotkey(digit(n))).toEqual({ action: 'lock', slot: n - 1 });
+      expect(stageHotkey({ key: String(n), code: `Numpad${n}` })).toEqual({ action: 'lock', slot: n - 1 });
+    }
+    expect(stageHotkey(digit(3), { tag: 'BUTTON' })).toEqual({ action: 'lock', slot: 2 });
+    // An AZERTY number row types punctuation unshifted; the physical key still counts.
+    expect(stageHotkey({ key: '&', code: 'Digit1' })).toEqual({ action: 'lock', slot: 0 });
+  });
+
+  it('jump to champion search with /, however the layout types it', () => {
+    expect(stageHotkey({ key: '/', code: 'Slash' })).toEqual({ action: 'search' });
+    expect(stageHotkey({ key: '/', code: 'Digit7', shiftKey: true })).toEqual({ action: 'search' });
+  });
+
+  it('move the role filter to Shift+1–5, with 0 for all', () => {
+    expect(stageHotkey({ key: '!', code: 'Digit1', shiftKey: true })).toEqual({ action: 'role', role: 'TOP' });
+    expect(stageHotkey({ key: '%', code: 'Digit5', shiftKey: true })).toEqual({ action: 'role', role: 'SUP' });
+    expect(stageHotkey(digit(0))).toEqual({ action: 'role', role: null });
+  });
+
+  it('stay out of the way while typing, in dialogs and with Ctrl, Cmd or Alt', () => {
+    for (const press of [digit(1), digit(5), { key: '/', code: 'Slash' }]) {
+      for (const tag of ['INPUT', 'TEXTAREA', 'SELECT']) expect(stageHotkey(press, { tag })).toBeNull();
+      expect(stageHotkey(press, { tag: 'DIV', editable: true })).toBeNull();
+      expect(stageHotkey(press, { tag: 'BODY', modal: true })).toBeNull();
+      for (const mod of ['ctrlKey', 'metaKey', 'altKey', 'isComposing']) expect(stageHotkey({ ...press, [mod]: true })).toBeNull();
+      expect(stageHotkey(press, { tag: 'BODY' })).not.toBeNull();
+    }
+  });
+
+  it('never let a held key draft twice, and ignore every other key', () => {
+    expect(stageHotkey(digit(1, { repeat: true }))).toBeNull();
+    for (const key of ['6', '7', '9', 'a', 'z', 'n', 'Enter', 'Escape', 'ArrowDown']) expect(stageHotkey({ key })).toBeNull();
+    expect(stageHotkey({ key: 'End', code: 'Numpad1' })).toBeNull(); // NumLock off: navigation
   });
 });

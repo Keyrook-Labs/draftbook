@@ -1,9 +1,11 @@
-import { AlertTriangle, Check, CircleDashed } from 'lucide-react';
+import { AlertTriangle, Check, CircleDashed, Shuffle } from 'lucide-react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { MAX_BRANCHES, currentStep, sideOfTeam, teamOnSide } from '../engine/draft';
+import type { FlexAlert } from '../engine/flex';
 import type { CohesionItem, DepletionAlert, DraftEval, Recommendation, RolePool, SeriesAttrition } from '../engine/macro';
 import type { PoolSurvival } from '../engine/poolSurvival';
+import type { SeriesSim } from '../engine/seriesSim';
 import type { Series, TeamKey } from '../engine/types';
 import { BranchesTab, type PlanView } from './BranchesTab';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
@@ -24,6 +26,11 @@ interface Props {
   survival: PoolSurvival;
   attrition: SeriesAttrition;
   canBanNow: boolean;
+  /** Counter-draft call while the opponent still hides a lane. */
+  flexAlert: FlexAlert | null;
+  sim: SeriesSim | null;
+  onSimulate: () => void;
+  onUndoSim: () => void;
   onLock: (id: string) => void;
   onSaveBranch: (label: string) => void;
   onLoadBranch: (id: string) => void;
@@ -96,34 +103,55 @@ export function Workbench(p: Props) {
   );
 }
 
-function Coach({ series, recs, ev, onLock }: Props) {
+function Coach({ series, recs, ev, flexAlert, sim, onLock }: Props) {
   const g = series.games[series.active];
   const step = currentStep(g);
   const actor = step ? teamOnSide(g, step.side) : null;
   const tagOf = (t: TeamKey) => (t === 'home' ? series.home.tag : series.away.tag);
   const edgeSide = ev.edge >= 0 ? 'BLUE' : 'RED';
   return (
-    <div className="coach">
+    <div className={`coach${flexAlert ? ' alerted' : ''}`}>
+      {flexAlert && (
+        <div className="flexcall" role="status" title={`${flexAlert.headline} · ${flexAlert.advice}`}>
+          <span className="fk">
+            <Shuffle size={10} /> Counter-draft
+          </span>
+          {/* When space runs out, the list of hidden lanes is cut, never the call. */}
+          <span className="msg">
+            <b>{flexAlert.headline}</b> <span>· {flexAlert.advice}</span>
+          </span>
+        </div>
+      )}
       <div className="col">
         <div className="panel-h">
           <span className="t">{step ? `Next ${step.kind} recommendations` : 'Next pick recommendations'}</span>
           <span className="label">
             {step && actor ? (
               <>
-                <span className={`code ${step.side === 'blue' ? 'c-blue' : 'c-red'}`}>{step.label}</span> · {tagOf(actor)} · click to lock
+                <span className={`code ${step.side === 'blue' ? 'c-blue' : 'c-red'}`}>{step.label}</span> · {tagOf(actor)} · 1–5 or click
               </>
             ) : (
               'Draft locked'
             )}
           </span>
         </div>
-        {recs.length === 0 && <div className="empty-note">Draft complete. Record the result in the series bar, then open the next game tab.</div>}
+        {recs.length === 0 && (
+          <div className="empty-note">
+            {sim ? 'Simulated series. Open a game tab to inspect it, or press Z to return to your draft.' : 'Draft complete. Record the result in the series bar, then open the next game tab.'}
+          </div>
+        )}
         <div className="recs">
           {recs.map((r, i) => {
             const c = champ(r.champ);
             return (
-              <button key={r.champ} className="rec" onClick={() => onLock(r.champ)} title={r.reasons.map((x) => `${fmt(x.value)} ${x.label}`).join('\n')}>
-                <span className="rk">{i + 1}</span>
+              <button
+                key={r.champ}
+                className="rec"
+                onClick={() => onLock(r.champ)}
+                title={[`Press ${i + 1} to lock`, ...r.reasons.map((x) => `${fmt(x.value)} ${x.label}`)].join('\n')}
+                aria-keyshortcuts={String(i + 1)}
+              >
+                <kbd className="rk">{i + 1}</kbd>
                 <Emblem id={r.champ} size={28} />
                 <span style={{ minWidth: 0 }}>
                   <span className="nm">

@@ -49,10 +49,12 @@ interface Props {
   preset: string;
   flash: (text: string, err?: boolean) => void;
   toast: Toast | null;
+  /** Screen-only notice beside the sheet actions. It is never printed. */
+  note?: string;
 }
 
 /** `#/sheet`: one A4 landscape page a head coach can carry onstage. */
-export function Sheet({ series, preset, flash, toast }: Props) {
+export function Sheet({ series, preset, flash, toast, note }: Props) {
   const survival = analyzePoolSurvival(series, series.away);
   const g = series.games[series.active];
   const source = series.away.source;
@@ -63,6 +65,7 @@ export function Sheet({ series, preset, flash, toast }: Props) {
         <button onClick={() => (window.location.hash = '#/')}>
           <ArrowLeft size={14} /> Back to Stage
         </button>
+        {note && <span className="note">{note}</span>}
         <div className="right">
           <ShareButton series={series} preset={preset} route="sheet" flash={flash} />
           <BriefButton series={series} flash={flash} />

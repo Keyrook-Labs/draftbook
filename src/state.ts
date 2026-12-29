@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { buildPreset, demoMidSeries, PRESETS } from './data/presets';
 import { FearlessConflictError, fromJSON, toJSON } from './engine/draft';
+import { lockTrail, revertSimulation, sameDrafts, simRange, simulateRemainingSeries, type SeriesSim } from './engine/seriesSim';
 import { decodeShare, shareCodeFrom } from './engine/shareLink';
 import type { Series } from './engine/types';
 
@@ -58,10 +59,19 @@ export interface Toast {
   err?: boolean;
 }
 
+/** "20 → 30 → 40 → 50 champions locked", per team under Soft. */
+function lockSummary(sim: SeriesSim): string {
+  if (sim.series.mode === 'standard') return 'Standard draft locks nothing';
+  const team = sim.series.mode === 'soft' ? `${sim.series.home.tag} ` : '';
+  return `${team}${lockTrail(sim).join(' → ')} champions locked`;
+}
+
 /** Series state with persistence and a flash-message channel for engine errors. */
 export function useSeries() {
   const [init] = useState(loadStored);
   const [series, setSeries] = useState<Series>(init.series);
+  /** A simulated series on the desk: a read-only preview until it is undone. */
+  const [sim, setSim] = useState<SeriesSim | null>(null);
   const [preset, setPreset] = useState(init.preset);
   const [shared, setShared] = useState(init.shared);
   const [linkError, setLinkError] = useState(init.linkError);
@@ -70,10 +80,12 @@ export function useSeries() {
   const [conflict, setConflict] = useState<FearlessConflictError | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const persist = !init.demo && !shared;
+  /** The coach's own series: what is saved, shared and exported, simulation or not. */
+  const draft = useMemo(() => (sim ? revertSimulation(series, sim) : series), [series, sim]);
 
   useEffect(() => {
-    if (persist) localStorage.setItem(KEY, toJSON(series));
-  }, [series, persist]);
+    if (persist) localStorage.setItem(KEY, toJSON(draft));
+  }, [draft, persist]);
   useEffect(() => {
     if (persist) localStorage.setItem(PRESET_KEY, preset);
   }, [preset, persist]);
@@ -99,20 +111,31 @@ export function useSeries() {
   /** Apply a pure engine transform; DraftErrors become toasts instead of crashes. */
   const ref = useRef(series);
   ref.current = series;
+  const simRef = useRef(sim);
+  simRef.current = sim;
   const run = useCallback(
     (fn: (s: Series) => Series, ok?: string): boolean => {
+      const readOnly = () => flash('Simulation is read-only · Z returns to your draft', true);
       try {
         const next = fn(ref.current);
+        if (simRef.current && !sameDrafts(ref.current, next)) {
+          readOnly();
+          return false;
+        }
         ref.current = next;
         setSeries(next);
         if (ok) flash(ok);
         return true;
       } catch (e) {
         if (e instanceof FearlessConflictError) {
-          // The notice replaces whatever else is floating over the desk.
-          setToast(null);
-          setLinkError(null);
-          setConflict(e);
+          // A conflict with simulated drafts is not worth explaining: nothing can change them anyway.
+          if (simRef.current) readOnly();
+          else {
+            // The notice replaces whatever else is floating over the desk.
+            setToast(null);
+            setLinkError(null);
+            setConflict(e);
+          }
         } else flash((e as Error).message, true);
         return false;
       }
@@ -120,10 +143,54 @@ export function useSeries() {
     [flash],
   );
 
-  const loadPreset = useCallback((id: string) => {
-    setPreset(id);
-    setSeries(buildPreset(id));
+  /** Put a different series on the desk, ending any simulation. */
+  const replaceSeries = useCallback((next: Series) => {
+    ref.current = next;
+    simRef.current = null;
+    setSeries(next);
+    setSim(null);
   }, []);
+
+  const loadPreset = useCallback(
+    (id: string) => {
+      setPreset(id);
+      replaceSeries(buildPreset(id));
+    },
+    [replaceSeries],
+  );
+
+  /** Draft every unfinished game with the coach's #1 calls, as a preview. */
+  const simulate = useCallback((): boolean => {
+    if (simRef.current) return false;
+    try {
+      const next = simulateRemainingSeries(ref.current);
+      if (!next.simulated.length) {
+        flash('Every game is already drafted');
+        return false;
+      }
+      ref.current = next.series;
+      simRef.current = next;
+      setSeries(next.series);
+      setSim(next);
+      flash(`Simulated ${simRange(next)} · ${lockSummary(next)} · Z undoes`);
+      return true;
+    } catch (e) {
+      flash((e as Error).message, true);
+      return false;
+    }
+  }, [flash]);
+
+  /** Take the whole simulation back in one step. */
+  const undoSim = useCallback(() => {
+    const current = simRef.current;
+    if (!current) return;
+    const back = revertSimulation(ref.current, current);
+    ref.current = back;
+    simRef.current = null;
+    setSeries(back);
+    setSim(null);
+    flash('Simulation undone · back on your draft');
+  }, [flash]);
 
   /** Make a shared board this browser's saved series, replacing whatever was saved. */
   const keepShared = useCallback(() => {
@@ -138,5 +205,5 @@ export function useSeries() {
   // The notice describes one board, so it goes once a draft or the mode changes.
   useEffect(() => setConflict(null), [series.games, series.mode]);
 
-  return { series, setSeries, run, preset, loadPreset, toast, flash, demo: init.demo, shared, keepShared, hasSaved, linkError, dismissLinkError, conflict, dismissConflict };
+  return { series, setSeries, replaceSeries, draft, sim, simulate, undoSim, run, preset, loadPreset, toast, flash, demo: init.demo, shared, keepShared, hasSaved, linkError, dismissLinkError, conflict, dismissConflict };
 }

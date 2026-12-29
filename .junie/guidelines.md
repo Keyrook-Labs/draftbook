@@ -6,7 +6,9 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 
 - `src/engine/` is pure and deterministic. Every command takes a `Series` and returns a new one; never mutate input. Illegal moves throw `DraftError` (draft) or `ImportError` (importer).
   - `types.ts`: plain serialisable domain types. A whole series must round-trip through JSON.
-  - `flex.ts`: which lanes each pick can still play (bipartite matching over `champion.roles`), flex seating (`seatPick`) and the Pick Phase 1 concealment score. `draft.ts` seats every pick through it.
+  - `flex.ts`: which lanes each pick can still play (bipartite matching over `champion.roles`), flex seating (`seatPick`), the Pick Phase 1 concealment score and the counter-draft call (`flexCounterAlert`; `macro.ts` `opponentFlexAlert` gathers its inputs). `draft.ts` seats every pick through it.
+  - `seriesSim.ts`: Sim to G5. Plays every unfinished game with `autoFill` and reverts in one step. The desk keeps it a read-only preview (`sameDrafts`), and persistence, sharing and exports use the coach's own `draft` from `state.ts`, never the simulated series.
+  - `hotkeys.ts`: what `1`–`5`, `/` and `Shift`+`1`–`5` do, given focus and modifiers. Change their suppression rules here, with tests, not inline in `App.tsx`.
   - `seriesReport.ts`: Markdown coaching report. Pass every imported or typed string through `mdSafe`, and never start a line with one. The DOM side of the download is `src/components/download.ts`.
   - `draft.ts`: 20-step tournament sequence, Hard/Soft/Standard Fearless locks and lock provenance, undo, side/role swaps, branches, validated `fromJSON` (replays every action through the rules). No command may leave a series that `fromJSON` would reject: check `fearlessConflicts` and throw `FearlessConflictError` (shown as a notice, not a toast).
   - `macro.ts`: damage split, spikes, objective radar, cohesion, pool status, pinch bans, recommendations, Step/Play out, `tacticalCallout` (pool hover card) and `seriesAttrition` (Bo5 lockout matrix).
@@ -25,6 +27,7 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 - Recommendation scores must equal the sum of their listed reasons. Document any new formula in `docs_dev/METHODOLOGY.md`.
 - CSS hygiene is enforced by a test: shadows only `rgba(0, 0, 0, x)` or white ≤ 0.16 (or `--spec`/`--lift` vars), no `text-shadow`/`drop-shadow`, no purple, no pill radii, `border-left` only as a 1px `--hair` divider.
 - Hover cards and modals use `position: fixed` and must not shift layout or leave the viewport.
+- Every draft edit goes through `run(fn)` so a simulation can refuse it. Anything that saves or exports reads `draft`, not `series`.
 - Do not add runtime dependencies without a strong reason.
 - `Enter` locks the highlighted champion only when no control has focus (the search box and draftable tiles excepted). The desk stops mouse clicks from focusing buttons, so new buttons need no per-button handling.
 
@@ -34,6 +37,7 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 npm run typecheck && npm test && npm run build && npm run build:pages
 ```
 
+- `npm test` runs 165 tests as of v2.8: 161 engine, 1 stage sheet, 3 report export.
 - Engine tests live in `src/engine/draft.test.ts` (node environment). Add them there for every behaviour change, including malformed-input cases. Behaviour tests that need a mid-draft board use `midBoard()`, so they do not move when the coach's ranking does. `src/components/sheet.test.ts` server-renders the Game 5 stage sheet and `src/components/export.test.ts` covers the report download and its buttons, which keeps React and the DOM out of `src/engine/`.
 - Visual checks: `?demo=mid` loads a deterministic mid-draft G3. Verify the board, Scout, Branches & Plan, and the Import / Export modal at 1280×800 with zero overflow and zero console errors.
 - Run configurations for WebStorm / IntelliJ are in `.idea/runConfigurations/` (Dev Server, Run Tests, Build Pages).

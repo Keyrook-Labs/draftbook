@@ -4,6 +4,7 @@ import { champ } from '../data/champions';
 import { tier1Cliff } from '../engine/cliff';
 import { MAX_BRANCHES, gamePicks } from '../engine/draft';
 import type { SeriesAttrition } from '../engine/macro';
+import type { SeriesSim } from '../engine/seriesSim';
 import { ROLES, type Series, type TeamKey } from '../engine/types';
 import { BranchCompare } from './BranchCompare';
 import { CliffView } from './CliffView';
@@ -25,6 +26,9 @@ interface Props {
   onLoadBranch: (id: string) => void;
   onDeleteBranch: (id: string) => void;
   onNotes: (text: string) => void;
+  sim: SeriesSim | null;
+  onSimulate: () => void;
+  onUndoSim: () => void;
 }
 
 /** Branches & Plan: the side-by-side comparator, the snapshot slots with attrition and notes, or the Tier-1 cliff. */
@@ -48,7 +52,7 @@ export function BranchesTab(p: Props) {
     </div>
   );
 
-  if (p.view === 'cliff') return <CliffView series={p.series} toggle={toggle} />;
+  if (p.view === 'cliff') return <CliffView series={p.series} toggle={toggle} sim={p.sim} onSimulate={p.onSimulate} onUndoSim={p.onUndoSim} />;
   if (comparable && p.view === 'compare' && a && b) {
     const onPick = (slot: 0 | 1, id: string) => {
       const next: [string, string] = [a.id, b.id];
