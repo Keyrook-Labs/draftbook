@@ -231,6 +231,7 @@ function CalloutCard({ data, anchor, teamTag }: { data: TacticalCallout; anchor:
           </div>
         ))}
       </div>
+      <CoSection title="Flex bluff" lines={data.flex} />
       <CoSection title={data.kind === 'ban' ? 'Ban value' : 'Synergy'} lines={data.synergy} />
       <CoSection title="Matchups" lines={data.matchup} />
       <CoSection title="Fearless impact" lines={data.fearless} />

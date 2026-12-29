@@ -9,7 +9,7 @@ things that exist in the repo or in the work behind it.
 | File | Purpose |
 |---|---|
 | `.idea/runConfigurations/Dev_Server.xml` | npm run configuration for `npm run dev` (Vite dev server) |
-| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 126 tests) |
+| `.idea/runConfigurations/Run_Tests.xml` | npm run configuration for `npm test` (Vitest, 145 tests) |
 | `.idea/runConfigurations/Build_Pages.xml` | npm run configuration for `npm run build:pages` (GitHub Pages bundle in `docs/`) |
 | `.junie/guidelines.md` | Project guidelines that Junie reads before working: architecture, invariants, CSS rules, test commands |
 
@@ -52,6 +52,15 @@ README.
 - The Game 5 preset: 40 locks, legal Games 1–4, pool survival, Tier-1 cliff,
   share link, Discord brief, Play out, and a server render of its stage sheet.
 
+## v2.7 changes covered by tests
+
+- Flex reads and seating (`src/engine/flex.ts`): multi-role detection, collapse
+  as teammates fill lanes, chains that need a full matching, single-lane
+  champions never marked, teammates moving over and undo moving them back.
+- Phase-1 concealment in `recommend` and `tacticalCallout`.
+- Coaching report (`src/engine/seriesReport.ts`, `src/components/download.ts`):
+  a 40-lock Game 5 series, escaping, file names, the download and both buttons.
+
 ## Author session notes
 
 The repository holds no IDE logs or Junie transcripts, so these notes claim no
@@ -84,3 +93,16 @@ the project's rules.
 - Driving the built `docs/` bundle in headless Chrome caught what the tests had
   not: the first conflict notice covered the game tabs, and an alert called a
   Pocket-only pool "comfort".
+
+### v2.7 session
+
+v2.7 was also written by an AI coding agent (Kiro CLI) in a terminal.
+
+- A throwaway script compared the flex reads with a brute-force oracle on 20,000
+  random comps, checked that seating moves as few teammates as possible, and
+  undid 30,000 draft actions back to the earlier lineup.
+- Scoring concealment changed what `?demo=mid` drafts. Behaviour tests now run on
+  a fixed copy of the v2.6 board, and the `?demo=mid` tests expect the new one.
+- Driving the built `docs/` bundle over the Chrome DevTools Protocol showed that
+  the Import / Export JSON box was two lines tall, which predates v2.7.
+

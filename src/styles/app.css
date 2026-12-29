@@ -258,6 +258,8 @@ button:disabled { cursor: not-allowed; }
 }
 /* The widest pill row (AD · Hypercarry · Waveclear) must fit a pick plate. */
 .slot .pill { padding: 0 3px; }
+/* A lane the other team cannot read yet: dashed, so it looks provisional. */
+.pill.flex { font: 600 8px/1 var(--f-mono); letter-spacing: 0.02em; color: var(--ivory); border: 1px dashed var(--ivory-3); background: rgba(8, 10, 15, 0.45); }
 .pill[class*='dmg-'] { font: 600 8px/1 var(--f-mono); color: var(--metal, var(--ivory)); border-color: color-mix(in srgb, var(--metal, #ECEFF4) 45%, transparent); background: color-mix(in srgb, var(--metal, #ECEFF4) 10%, transparent); }
 .slot .meta { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; }
 .slot .step { font: 500 9.5px/1 var(--f-mono); color: var(--ivory-3); }
@@ -500,6 +502,7 @@ button:disabled { cursor: not-allowed; }
 .rec .nm small { font: 500 9px/1 var(--f-mono); color: var(--ivory-3); margin-left: 6px; letter-spacing: 0.04em; }
 .rec .why { font: 400 9.5px/1.3 var(--f-ui); color: var(--ivory-2); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rec .why b { font: 500 9px var(--f-mono); }
+.rec .why .flexwhy { color: var(--ivory); font-weight: 500; }
 .rec .sc { font: 600 14px/1 var(--f-mono); color: var(--mint); text-align: right; }
 .rec .sc small { display: block; font: 500 8px/1 var(--f-mono); color: var(--ivory-3); margin-top: 3px; letter-spacing: 0.08em; }
 .empty-note { color: var(--ivory-3); padding: 12px 0; font-size: 11.5px; }
@@ -622,8 +625,11 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .scrim { position: fixed; inset: 0; background: rgba(5, 7, 10, 0.72); display: grid; place-items: center; z-index: 20; }
 .modal { width: 720px; max-height: 640px; display: flex; flex-direction: column; gap: 10px; padding: 16px; background: linear-gradient(180deg, var(--surface-hi), var(--surface)); border: 1px solid var(--hair-2); border-radius: var(--r); box-shadow: var(--spec), 0 18px 48px rgba(0, 0, 0, 0.6); }
 .modal h2 { margin: 0; font: 700 20px/1 var(--f-display); letter-spacing: 0.04em; text-transform: uppercase; }
-.modal textarea { height: 400px; font: 400 11px/1.4 var(--f-mono); }
+/* `textarea.field` sets flex: 1, whose zero basis would collapse this box to two lines. */
+.modal textarea { flex: 0 1 auto; min-height: 0; height: 400px; font: 400 11px/1.4 var(--f-mono); }
 .modal .row { display: flex; gap: 6px; justify-content: flex-end; align-items: center; }
+/* The report export sits apart from the JSON actions. */
+.modal .report-slot { margin-right: auto; }
 /* Import / Export tabs */
 .mtabs { display: flex; gap: 16px; height: 26px; border-bottom: 1px solid var(--hair); }
 .modal code { font-size: 10px; color: var(--ivory-2); }

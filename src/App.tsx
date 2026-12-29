@@ -16,7 +16,6 @@ import { PRESETS, SYNTHETIC_NOTICE } from './data/presets';
 import { saveComparisonPair } from './engine/branchDiff';
 import {
   act,
-  autoRole,
   canAct,
   currentStep,
   deleteBranch,
@@ -25,6 +24,7 @@ import {
   loadBranch,
   lockProvenance,
   other,
+  placePick,
   priorPick,
   saveBranch,
   setActive,
@@ -127,7 +127,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
   const ghost = useMemo(() => {
     if (!step || step.kind !== 'pick' || !hl) return null;
     try {
-      return { side: step.side, role: autoRole(g.roles[step.side], hl), id: hl };
+      return { side: step.side, lineup: placePick(g.roles[step.side], hl) };
     } catch {
       return null;
     }
@@ -354,7 +354,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           series={series}
           side="blue"
           pools={teamOnSide(g, 'blue') === 'home' ? homePools : awayPools}
-          ghost={ghost?.side === 'blue' ? ghost : null}
+          preview={ghost?.side === 'blue' ? ghost.lineup : null}
           banGhost={banGhost?.side === 'blue' ? banGhost.id : null}
           swapSel={swapSel?.side === 'blue' ? swapSel.role : null}
           onSwapPick={onSwapPick('blue')}
@@ -409,7 +409,7 @@ function Desk({ store }: { store: ReturnType<typeof useSeries> }) {
           series={series}
           side="red"
           pools={teamOnSide(g, 'red') === 'home' ? homePools : awayPools}
-          ghost={ghost?.side === 'red' ? ghost : null}
+          preview={ghost?.side === 'red' ? ghost.lineup : null}
           banGhost={banGhost?.side === 'red' ? banGhost.id : null}
           swapSel={swapSel?.side === 'red' ? swapSel.role : null}
           onSwapPick={onSwapPick('red')}

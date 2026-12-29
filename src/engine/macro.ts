@@ -10,10 +10,12 @@ import {
   gamePicks,
   laterUse,
   other,
+  roleOf,
   sideOfTeam,
   teamOnSide,
   teamProfile,
 } from './draft';
+import { CONCEALMENT_POINTS, concealment, previewFlex, seatPick } from './flex';
 import {
   ROLES,
   ROLE_NAMES,
@@ -417,6 +419,8 @@ export const TIER_W: Record<PoolTier, number> = { Signature: 1, Comfort: 0.7, Po
 export interface Reason {
   label: string;
   value: number;
+  /** The flex concealment line, which the coach panel shows first. */
+  flex?: boolean;
 }
 
 /**
@@ -465,6 +469,18 @@ function openRoles(map: RoleMap): Role[] {
   return ROLES.filter((r) => !map[r]);
 }
 
+/** The listed role `champId` would play on this side, moving flex teammates if needed. */
+function seatedRole(map: RoleMap, champId: string): Role | null {
+  const seated = seatPick(map, champId);
+  return seated && roleOf(seated, champId);
+}
+
+/** Every listed role `champId` could still take on this side, primary first. */
+function viableRoles(map: RoleMap, champId: string): Role[] {
+  const { possibleRoles } = previewFlex(map, champId);
+  return champ(champId).roles.filter((r) => possibleRoles.includes(r));
+}
+
 export function recommend(series: Series, limit = 5): Recommendation[] {
   const g = activeGame(series);
   const step = currentStep(g);
@@ -478,7 +494,6 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
   const picks = gamePicks(g);
   const mine = picks[step.side];
   const theirs = picks[oppSide];
-  const myOpen = openRoles(g.roles[step.side]);
   const oppOpen = openRoles(g.roles[oppSide]);
   const gamesLeftAfter = series.format - 1 - series.active;
   const nextGame = g.n + 1;
@@ -492,7 +507,7 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
       reasons.push(...pinch.reasons);
       if (c.tier === 1) reasons.push({ label: 'Tier-1 meta threat', value: 12 });
       else if (c.tier === 2) reasons.push({ label: 'Tier-2 meta', value: 5 });
-      const fits = c.roles.filter((r) => oppOpen.includes(r));
+      const fits = viableRoles(g.roles[oppSide], c.id);
       if (fits.length === 0) reasons.push({ label: 'Opponent already filled its role', value: -20 });
       else if (c.roles.length >= 2 && fits.length >= 2) reasons.push({ label: `Flex threat (${fits.join('/')})`, value: 4 });
       for (const m of mine) if (c.counters.includes(m)) reasons.push({ label: `Counters our ${champ(m).name}`, value: 7 });
@@ -510,13 +525,15 @@ export function recommend(series: Series, limit = 5): Recommendation[] {
     const myPool = poolStatus(series, actor);
     for (const c of CHAMPIONS) {
       if (used.has(c.id) || myLocks.has(c.id) || laterUse(series, series.active, actor, c.id)) continue;
-      const role = c.roles.find((r) => myOpen.includes(r));
+      const role = seatedRole(g.roles[step.side], c.id);
       if (!role) continue;
       const reasons: Reason[] = [];
       if (c.tier === 1) reasons.push({ label: 'Tier-1 meta pick', value: 14 });
       else if (c.tier === 2) reasons.push({ label: 'Tier-2 meta pick', value: 8 });
       else reasons.push({ label: 'Off-meta pick', value: 2 });
       if (role !== c.roles[0]) reasons.push({ label: `Flex into ${role}`, value: -2 });
+      const hides = concealment(step, g.roles[step.side], c.id);
+      if (hides) reasons.push({ label: hides, value: CONCEALMENT_POINTS, flex: true });
       const tier = poolTierOf(series, actor, c.id, role);
       if (tier) reasons.push({ label: `${tier} for ${teamProfile(series, actor).tag} ${role}`, value: tier === 'Signature' ? 12 : tier === 'Comfort' ? 8 : 3 });
       for (const m of mine) if (c.synergies.includes(m)) reasons.push({ label: `Synergy with ${champ(m).name}`, value: 8 });
@@ -667,6 +684,8 @@ export interface TacticalCallout {
   role: Role;
   peak: 'Early' | 'Mid' | 'Late';
   spikes: Champion['spikes'];
+  /** Set when locking it now would still hide its lane (Pick Phase 1 only). */
+  flex: CalloutLine[];
   synergy: CalloutLine[];
   matchup: CalloutLine[];
   fearless: CalloutLine[];
@@ -728,10 +747,9 @@ export function tacticalCallout(series: Series, champId: string, gi = series.act
   const enemy = picks[oppSide];
   const used = new Set(g.actions);
   const kind: TacticalCallout['kind'] = step ? step.kind : 'done';
-  const myOpen = openRoles(g.roles[side]);
   const oppOpen = openRoles(g.roles[oppSide]);
-  const role = (kind === 'ban' ? c.roles.find((r) => oppOpen.includes(r)) : c.roles.find((r) => myOpen.includes(r))) ?? c.roles[0];
-  const out: TacticalCallout = { champ: champId, kind, team, role, peak: peakOf(c.spikes), spikes: c.spikes, synergy: [], matchup: [], fearless: [] };
+  const role = (kind === 'ban' ? viableRoles(g.roles[oppSide], champId)[0] : seatedRole(g.roles[side], champId)) ?? c.roles[0];
+  const out: TacticalCallout = { champ: champId, kind, team, role, peak: peakOf(c.spikes), spikes: c.spikes, flex: [], synergy: [], matchup: [], fearless: [] };
   if (kind === 'done') {
     out.fearless.push({ tone: 'info', text: `Game ${g.n} draft is complete` });
     return out;
@@ -750,6 +768,8 @@ export function tacticalCallout(series: Series, champId: string, gi = series.act
       else if (before.physical >= 65 && physShare(c) <= 0.3) out.synergy.push({ tone: 'pos', text: 'Fixes the AP damage gap' });
       else if (before.physical <= 35 && physShare(c) >= 0.7) out.synergy.push({ tone: 'pos', text: 'Fixes the AD damage gap' });
     }
+    const hides = concealment(step, g.roles[side], champId);
+    if (hides) out.flex.push({ tone: 'pos', text: hides });
     for (const e of enemy) if (c.counters.includes(e)) out.matchup.push({ tone: 'pos', text: `Punishes ${champ(e).name} ${weaknessOf(champ(e))}` });
     for (const e of enemy) if (champ(e).counters.includes(champId)) out.matchup.push({ tone: 'neg', text: `Countered by ${champ(e).name}` });
     if (step && step.index < 19) {

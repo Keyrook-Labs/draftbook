@@ -5,6 +5,7 @@ import { fromJSON, toJSON } from '../engine/draft';
 import { CSV_COLUMNS, SAMPLE_GRID_JSON, SAMPLE_PRO_CSV, importMatchData, type ImportResult } from '../engine/importer';
 import type { Series, TeamProfile } from '../engine/types';
 import { RoleCrest } from './Glyphs';
+import { ReportButton } from './ReportButton';
 
 export type ModalTab = 'json' | 'match';
 
@@ -89,6 +90,10 @@ function SeriesJson({ series, onImport, flash }: Pick<Props, 'series' | 'onImpor
       />
       {error && <div className="flag">{error}</div>}
       <div className="row">
+        {/* Exports the series on the desk, not any unimported edits in the box above. */}
+        <span className="report-slot">
+          <ReportButton series={series} flash={flash} />
+        </span>
         <button className="tbtn" onClick={copy}>
           <Copy size={12} /> Copy
         </button>

@@ -77,6 +77,7 @@ import {
   turnKeyOf,
   urgencyOf,
 } from './turnClock';
+import { previewFlex, readFlex, seatPick, sideFlex } from './flex';
 import { boardKey, resolveHighlight, type HighlightInput } from './highlight';
 import { analyzePoolSurvival, sheetPinchBans, survivalStatus } from './poolSurvival';
 import {
@@ -93,6 +94,7 @@ import {
   toBase64Url,
 } from './shareLink';
 import { TIER1_BY_ROLE, cliffCall, cliffDemand, forecastCliff, projectSeries, tier1Cliff, type CliffBoard } from './cliff';
+import { buildSeriesReport, mdSafe, reportFilename } from './seriesReport';
 import { ROLES, type Series, type TeamProfile } from './types';
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
@@ -108,6 +110,16 @@ const G1 = ['kalista', 'rumble', 'vi', 'azir', 'rell', 'ksante', 'orianna', 'kai
 const G2 = ['azir', 'kalista', 'rumble', 'skarner', 'ezreal', 'hwei', 'ksante', 'vi', 'ahri', 'wukong', 'xayah', 'rell', 'jax', 'aurora', 'syndra', 'renekton', 'jinx', 'renata', 'galio', 'aatrox'];
 const G3 = ['azir', 'kalista', 'rumble', 'ezreal', 'hwei', 'syndra', 'skarner', 'jarvan', 'viktor', 'leesin', 'aphelios', 'alistar', 'aurora', 'jax', 'leona', 'renekton', 'thresh', 'braum', 'camille', 'jayce'];
 const G4 = ['azir', 'kalista', 'rumble', 'ezreal', 'hwei', 'syndra', 'maokai', 'corki', 'sion', 'poppy', 'zeri', 'leona', 'aurora', 'jax', 'renekton', 'gwen', 'lulu', 'smolder', 'karma', 'fiora'];
+
+/**
+ * Apex G3 after RP4 as v2.6's `?demo=mid` drafted it: no flex picks. Behaviour
+ * tests use this fixed board, so they do not move when the coach's ranking does.
+ */
+const MID_PICKS = ['alistar', 'renekton', 'aurora', 'leesin', 'syndra', 'jax', 'camille', 'aphelios', 'ashe', 'zeri', 'smolder'];
+function midBoard(): Series {
+  const apex = buildPreset('c9-vs-apx-bo5');
+  return playGame(apex, 2, [...activeGame(apex).actions, ...MID_PICKS]);
+}
 
 // ── 1. Tournament draft order ───────────────────────────────────────────────
 
@@ -341,8 +353,8 @@ describe('scouting, pinch bans and recommendations', () => {
     const a = alerts.find((x) => x.team === 'away' && x.role === 'BOT');
     expect(a?.text).toBe('Red Bot comfort pool down to 2 picks — pinch ban on B4/B5 forces off-meta');
 
-    // After all 10 bans are closed (?demo=mid), never advise B4/B5 bans; reconcile sig/comfort vs pocket and prep G4
-    const mid = demoMidSeries();
+    // After all 10 bans are closed, never advise B4/B5 bans; reconcile sig/comfort vs pocket and prep G4
+    const mid = midBoard();
     const sup = depletionAlerts(mid).find((x) => x.team === 'away' && x.role === 'SUP');
     expect(sup?.severity).toBe('critical');
     expect(sup?.text).toBe('Red Support pool down to 1 sig/comfort (+1 pocket) — bans closed; prep G4 pinch ban');
@@ -622,7 +634,7 @@ describe('GRID JSON & Pro CSV scouting importer', () => {
 
 describe('tactical callout and series attrition', () => {
   const apex = buildPreset('c9-vs-apx-bo5');
-  const demo = demoMidSeries();
+  const demo = midBoard();
 
   it('explains spikes, Fearless future impact and denial for a pick', () => {
     const c = tacticalCallout(demo, 'leona');
@@ -749,18 +761,18 @@ describe('discord series brief', () => {
         '### Cloud9 vs Apex Legion · G3 (Bo5)',
         '**Hard Fearless** · **20/71 locked** · Series C9 1–1 APX · BP4: C9 to pick',
         '🔵 **Blue · Cloud9**',
-        '> Picks: TOP — · JGL Lee Sin · MID Syndra · BOT — · SUP Alistar',
-        '> Bans: Kalista, Ezreal, Skarner, Aphelios, Zeri',
+        '> Picks: TOP Gragas · JGL — · MID Tristana · BOT — · SUP Alistar',
+        '> Bans: Kalista, Ezreal, Skarner, Ornn, Jayce',
         '🔴 **Red · Apex Legion**',
-        '> Picks: TOP Renekton · JGL Jax · MID Aurora · BOT Smolder · SUP —',
-        '> Bans: Azir, Rumble, Hwei, Camille, Ashe',
+        '> Picks: TOP — · JGL Jarvan IV · MID Aurora · BOT Ashe · SUP Maokai',
+        '> Bans: Azir, Rumble, Hwei, Smolder, Aphelios',
         '**Pinch-ban alerts · APX · prep for G4**',
         '1. SUP (Halberd) · 2 left: Leona, Braum',
-        '2. JGL (Wraithe) · 3 left: Skarner, Jarvan IV, Nidalee',
+        '2. JGL (Wraithe) · 3 left: Skarner, Lee Sin, Nidalee',
         '**Damage split (AD / AP / True)**',
-        'C9 41% / 57% / 2% · APX 44% / 53% / 3%',
+        'C9 46% / 54% / 0% · APX 50% / 50% / 0%',
         '**Power-spike window**',
-        'C9 Early (0–14m) +11 · APX Late (26m+) +15',
+        'C9 Late (26m+) +1 · APX Early (0–14m) +3',
         '-# Synthetic scrim data · not official Riot or GRID stats',
       ].join('\n'),
     );
@@ -888,7 +900,7 @@ describe('fearless lock provenance', () => {
 // ── 13. What-if branch comparator ──────────────────────────────────────────
 
 describe('what-if branch comparator', () => {
-  const demo = demoMidSeries(); // Apex G3, C9 on the clock at BP4
+  const demo = midBoard(); // Apex G3, C9 on the clock at BP4
   const pairOf = (s: Series) => {
     const r = saveComparisonPair(s);
     const find = (id: string) => r.series.branches.find((b) => b.id === id)!;
@@ -1059,16 +1071,16 @@ describe('default highlight: Enter locks the coach #1 call', () => {
   const highlight = (s: Series, extra: Partial<HighlightInput> = {}) =>
     resolveHighlight({ board: boardKey(s), legal: grid(s), ranked: recommend(s, CHAMPIONS.length), ...extra });
 
-  it('highlights Gragas on ?demo=mid, so Enter locks the same champion as Step', () => {
+  it('highlights Renekton on ?demo=mid, so Enter locks the same champion as Step', () => {
     const d = demoMidSeries();
-    expect(grid(d)[0]).not.toBe('gragas'); // not just the first open tile
-    expect(recommend(d, 1)[0].champ).toBe('gragas');
-    expect(highlight(d)).toBe('gragas');
+    expect(grid(d)[0]).not.toBe('renekton'); // not just the first open tile
+    expect(recommend(d, 1)[0].champ).toBe('renekton');
+    expect(highlight(d)).toBe('renekton');
     expect(act(d, highlight(d)!)).toEqual(autoStep(d));
   });
 
   it("keeps the user's own choice only while the board is unchanged", () => {
-    const d = demoMidSeries();
+    const d = midBoard();
     const choice = { board: boardKey(d), champ: 'bard' };
     expect(highlight(d, { choice })).toBe('bard');
     for (const moved of [act(d, 'gragas'), undo(d)]) {
@@ -1079,7 +1091,7 @@ describe('default highlight: Enter locks the coach #1 call', () => {
   });
 
   it('follows the grid filter, lets a search win and returns null when nothing is legal', () => {
-    const d = demoMidSeries();
+    const d = midBoard();
     const bot = grid(d).filter((id) => champ(id).roles.includes('BOT'));
     const hidden = { board: boardKey(d), champ: 'ornn' }; // filtered out by the BOT tab
     expect(highlight(d, { legal: bot, choice: hidden })).toBe('tristana');
@@ -1118,7 +1130,7 @@ describe('pool survival forecast', () => {
     expect(v.target).toMatchObject({ player: 'Halberd', role: 'SUP', status: 'CRITICAL' });
     expect(v.pinchBan).toEqual({ champ: 'leona', role: 'SUP', player: 'Halberd' });
     expect(v.alert).toBe('CRITICAL · Halberd (APX SUP) is down to 1 sig/comfort pick for G4: pinch-ban Leona to force off-meta.');
-    expect(v.guard).toMatchObject({ team: 'home', role: 'TOP', status: 'CRITICAL', left: [] });
+    expect(v.guard).toMatchObject({ team: 'home', role: 'JGL', status: 'CRITICAL', left: [{ champ: 'viego', tier: 'Comfort' }] });
     expect(survive(demo)).toEqual(v); // deterministic
   });
 
@@ -1130,8 +1142,8 @@ describe('pool survival forecast', () => {
   });
 
   it('under Soft Fearless only a team’s own picks leave its pools', () => {
-    const hard = survive(demo);
-    const soft = survive(setMode(demo, 'soft'));
+    const hard = survive(midBoard());
+    const soft = survive(setMode(midBoard(), 'soft'));
     // APX lost Nautilus and Renata itself. C9's Rakan, Rell and Alistar stay open to Halberd.
     expect(ids(sup(soft))).toEqual(['alistar', 'rell', 'rakan', 'leona']);
     expect(sup(soft).status).toBe('SAFE');
@@ -1197,7 +1209,7 @@ describe('dataset and anti-AI-slop CSS hygiene', () => {
   it('keeps the engine free of React and browser globals', () => {
     const dir = fileURLToPath(new URL('.', import.meta.url));
     const files = readdirSync(dir).filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
-    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'highlight.ts', 'macro.ts', 'poolSurvival.ts', 'turnClock.ts']));
+    expect(files).toEqual(expect.arrayContaining(['branchDiff.ts', 'brief.ts', 'draft.ts', 'flex.ts', 'highlight.ts', 'macro.ts', 'poolSurvival.ts', 'seriesReport.ts', 'turnClock.ts']));
     for (const f of files) {
       const src = readFileSync(`${dir}${f}`, 'utf8');
       expect(src).not.toMatch(/from ['"]react|\b(window|document|navigator|localStorage|performance)\.|\bsetInterval\b|Date\.now|Math\.random/);
@@ -1285,7 +1297,7 @@ function reseal(code: string, edit: (body: number[]) => void): string {
 }
 
 describe('shareable series permalink (?s=)', () => {
-  const demo = demoMidSeries();
+  const demo = midBoard();
 
   it('keeps its code tables in step with the champion and preset data', () => {
     expect([...SHARE_CHAMPIONS].sort()).toEqual(CHAMPIONS.map((c) => c.id).sort());
@@ -1304,7 +1316,7 @@ describe('shareable series permalink (?s=)', () => {
     for (const bad of ['ab+/', 'a b', 'AAAAA', 'AB']) expect(() => fromBase64Url(bad)).toThrow(ShareError);
   });
 
-  it('opens ?demo=mid as the identical board, from a pinned v1 encoding', () => {
+  it('opens a v2.6 ?demo=mid link as the identical board, from a pinned v1 encoding', () => {
     const link = buildShareLink(demo, APEX_ID, HERE);
     expect(link).toEqual({ url: `https://keyrook-labs.github.io/draftbook/?s=${DEMO_V1}`, notesTrimmed: false, droppedBranches: [] });
     expect(link.url.length).toBeLessThan(400);
@@ -1499,10 +1511,10 @@ describe('Tier-1 meta cliff forecast', () => {
 
   it('projects G1→G5 from ?demo=mid with the coach’s picks', () => {
     const f = forecastCliff(demo);
-    expect(counts(f.hard)).toEqual({ TOP: [11, 9, 6, 2, 2], JGL: [11, 8, 5, 2, 2], MID: [8, 6, 4, 3, 1], BOT: [4, 2, 2, 2, 2], SUP: [8, 6, 4, 1, 0] });
-    expect(cliffs(f.hard)).toEqual({ MID: 5, SUP: 4 });
-    expect(f.hard.roles.find((r) => r.role === 'SUP')!.dryAt).toBe(5);
-    expect(counts(f.soft)).toEqual({ TOP: [11, 10, 9, 8, 8], JGL: [11, 10, 8, 8, 8], MID: [8, 7, 6, 6, 4], BOT: [4, 3, 3, 2, 1], SUP: [8, 7, 6, 5, 3] });
+    expect(counts(f.hard)).toEqual({ TOP: [11, 9, 6, 2, 2], JGL: [11, 8, 5, 2, 2], MID: [8, 6, 4, 3, 2], BOT: [4, 2, 2, 2, 1], SUP: [8, 6, 4, 1, 1] });
+    expect(cliffs(f.hard)).toEqual({ BOT: 5, SUP: 4 });
+    expect(f.hard.roles.find((r) => r.role === 'SUP')!.dryAt).toBeNull();
+    expect(counts(f.soft)).toEqual({ TOP: [11, 10, 9, 8, 7], JGL: [11, 10, 8, 7, 6], MID: [8, 7, 6, 6, 4], BOT: [4, 3, 3, 2, 1], SUP: [8, 7, 6, 4, 3] });
     expect([cliffs(f.soft), cliffs(f.softOpp)]).toEqual([{}, {}]);
     // G1–G3 rest on real picks; G4 and G5 wait on the unfinished G3.
     expect(f.hard.roles[0].cells.map((c) => c.projected)).toEqual([false, false, false, true, true]);
@@ -1511,8 +1523,9 @@ describe('Tier-1 meta cliff forecast', () => {
       for (const row of f.hard.roles) expect(row.cells[gi].open).toEqual(TIER1_BY_ROLE[row.role].filter((id) => !locks.has(id)));
     }
     expect(cliffCall(demo, f)).toBe(
-      'CLIFF G4 · SUP hits the Tier-1 cliff first under Hard Fearless: only Hwei left for two picks in G4, none by G5. Soft Fearless: no cliff through G5.',
+      'CLIFF G4 · SUP hits the Tier-1 cliff first under Hard Fearless: only Hwei left for two picks in G4. Soft Fearless: no cliff through G5.',
     );
+    expect(cliffCall(midBoard(), forecastCliff(midBoard()))).toContain('only Hwei left for two picks in G4, none by G5.');
     expect(cliffCall(setMode(demo, 'soft'), f)).toBe('No cliff under Soft Fearless: every role keeps C9 a Tier-1 through G5. Hard Fearless: SUP hits it in G4.');
     expect(forecastCliff(demo)).toEqual(f); // deterministic
   });
@@ -1879,5 +1892,230 @@ describe('Silver Scrapes preset: C9 vs Ironclad, Game 5 at 2–2', () => {
     expect(isComplete(activeGame(done))).toBe(true);
     expect(offRole(done, 4)).toEqual([]);
     reloads(done);
+  });
+});
+
+// ── 20. Flex-bluff ambiguity (flex.ts) ─────────────────────────────────────
+
+/** `champion → roles it can still play`, for readable expectations. */
+const flexRoles = (picks: string[]) => Object.fromEntries(readFlex(picks).map((f) => [f.champ, f.possibleRoles.join('/')]));
+
+/** Fresh Bo5 with G1's Phase-1 bans in: BP1 is on the clock. */
+const atBp1 = () => G1.slice(0, 6).reduce(act, fresh());
+
+describe('flex ambiguity', () => {
+  it('reports every listed role a multi-role champion can still play', () => {
+    expect(readFlex(['gragas'])).toEqual([{ champ: 'gragas', ambiguous: true, possibleRoles: ['TOP', 'JGL', 'SUP'] }]);
+    expect(flexRoles(['aurora', 'poppy', 'tristana'])).toEqual({ aurora: 'TOP/MID', poppy: 'TOP/JGL/SUP', tristana: 'MID/BOT' });
+    expect(readFlex([])).toEqual([]);
+  });
+
+  it('collapses as teammates take the other roles', () => {
+    expect(flexRoles(['gragas', 'vi'])).toEqual({ gragas: 'TOP/SUP', vi: 'JGL' });
+    expect(readFlex(['gragas', 'vi', 'nautilus'])[0]).toEqual({ champ: 'gragas', ambiguous: false, possibleRoles: ['TOP'], resolvedRole: 'TOP' });
+  });
+
+  it('solves pairs and chains that single-role elimination would miss', () => {
+    // Jax and Skarner share TOP and JGL, so between them they hold both.
+    expect(flexRoles(['jax', 'skarner', 'gragas'])).toEqual({ jax: 'TOP/JGL', skarner: 'TOP/JGL', gragas: 'SUP' });
+    // K'Sante takes TOP, which pushes Jax to JGL, which pushes Maokai to SUP.
+    expect(flexRoles(['maokai', 'jax', 'ksante'])).toEqual({ maokai: 'SUP', jax: 'JGL', ksante: 'TOP' });
+  });
+
+  it('never marks a single-role champion as flex', () => {
+    const singles = CHAMPIONS.filter((c) => c.roles.length === 1);
+    expect(singles.length).toBeGreaterThan(30);
+    for (const c of singles) {
+      expect(readFlex([c.id])).toEqual([{ champ: c.id, ambiguous: false, possibleRoles: c.roles, resolvedRole: c.roles[0] }]);
+      expect(previewFlex({ TOP: 'gragas', MID: 'rumble' }, c.id).ambiguous).toBe(false);
+    }
+  });
+
+  it('takes an off-role placement at its word, and copes with comps that cannot all play a listed role', () => {
+    // The coach parks Vi top. Vi is settled there, and Jax is left with only the jungle.
+    expect(sideFlex({ TOP: 'vi', JGL: 'jax' }).map((f) => [f.champ, f.resolvedRole])).toEqual([['vi', 'TOP'], ['jax', 'JGL']]);
+    // Two top-only picks: neither is settled and neither is flex.
+    expect(readFlex(['aatrox', 'ksante', 'gragas'])).toEqual([
+      { champ: 'aatrox', ambiguous: false, possibleRoles: ['TOP'] },
+      { champ: 'ksante', ambiguous: false, possibleRoles: ['TOP'] },
+      { champ: 'gragas', ambiguous: true, possibleRoles: ['JGL', 'SUP'] },
+    ]);
+  });
+
+  it('seats a pick by moving as few flex teammates as possible', () => {
+    expect(seatPick({ TOP: 'jax' }, 'aatrox')).toEqual({ TOP: 'aatrox', JGL: 'jax' });
+    expect(seatPick({ TOP: 'jax', JGL: 'gragas' }, 'aatrox')).toEqual({ TOP: 'aatrox', JGL: 'jax', SUP: 'gragas' });
+    expect(seatPick({ TOP: 'jax', JGL: 'vi' }, 'aatrox')).toBeNull();
+    expect(seatPick({ TOP: 'vi' }, 'aatrox')).toBeNull(); // an off-role placement stays put
+    expect(previewFlex({ TOP: 'jax', JGL: 'vi' }, 'aatrox')).toEqual({ champ: 'aatrox', ambiguous: false, possibleRoles: [] });
+  });
+
+  it('locks a flex pick into its remaining role when a teammate takes the other, and undo moves it back', () => {
+    const parked = act(act(act(atBp1(), 'jax'), 'kaisa'), 'xinzhao'); // BP1 Jax sits TOP
+    const s = act(parked, 'aatrox'); // BP2 only plays TOP
+    expect(activeGame(s).roles.blue).toEqual({ TOP: 'aatrox', JGL: 'jax' });
+    expect(sideFlex(activeGame(s).roles.blue).some((f) => f.ambiguous)).toBe(false);
+    reloads(s);
+    expect(undo(s)).toEqual(parked);
+    // Roles the coach rearranged after the pick are left alone.
+    expect(activeGame(undo(swapRoles(s, 'blue', 'JGL', 'MID'))).roles.blue).toEqual({ MID: 'jax' });
+  });
+});
+
+describe('flex concealment in the coach', () => {
+  const apex = buildPreset('c9-vs-apx-bo5'); // G3, C9 on the clock at BP1
+  const flexLines = (s: Series) => Object.fromEntries(recommend(s, CHAMPIONS.length).flatMap((r) => r.reasons.filter((x) => x.flex).map((x) => [r.champ, x.label])));
+  const line = (s: Series, id: string) => tacticalCallout(s, id).flex[0]?.text;
+
+  it('adds a deterministic +5 in Pick Phase 1 and keeps every score the sum of its reasons', () => {
+    const recs = recommend(apex, CHAMPIONS.length);
+    expect(recs.find((r) => r.champ === 'gragas')!.reasons).toContainEqual({ label: 'Flex hides TOP/JGL/SUP until Phase 2', value: 5, flex: true });
+    expect(recs.find((r) => r.champ === 'alistar')!.reasons.some((x) => x.flex)).toBe(false);
+    for (const r of recs) expect(r.score).toBeCloseTo(r.reasons.reduce((n, x) => n + x.value, 0), 5);
+    expect(recommend(apex, CHAMPIONS.length)).toEqual(recs);
+    expect(line(apex, 'gragas')).toBe('Flex hides TOP/JGL/SUP until Phase 2');
+    expect(line(apex, 'alistar')).toBeUndefined();
+  });
+
+  it('counts only roles that are still open on our side', () => {
+    const s = ['sejuani', 'kaisa', 'xinzhao', 'nautilus'].reduce(act, atBp1()); // blue holds JGL and SUP
+    expect(flexLines(s).gragas).toBeUndefined(); // TOP is all Gragas has left
+    expect(line(s, 'gragas')).toBeUndefined();
+    expect(flexLines(s).aurora).toBe('Flex hides TOP/MID until Phase 2');
+  });
+
+  it('says nothing about bans or Pick Phase 2', () => {
+    expect(flexLines(fresh())).toEqual({});
+    const demo = demoMidSeries(); // BP4
+    expect(previewFlex(activeGame(demo).roles.blue, 'jax').ambiguous).toBe(true);
+    expect(flexLines(demo)).toEqual({});
+    expect(line(demo, 'jax')).toBeUndefined();
+  });
+
+  it('keeps recommending a champion whose role a flex teammate can vacate', () => {
+    const s = act(act(act(atBp1(), 'jax'), 'kaisa'), 'xinzhao');
+    expect(recommend(s, CHAMPIONS.length).find((r) => r.champ === 'aatrox')?.role).toBe('TOP');
+    expect(tacticalCallout(s, 'aatrox').role).toBe('TOP');
+  });
+
+  it('judges a ban by the roles the opponent can still free up', () => {
+    // Red holds Jax (listed TOP), Kai'Sa and Taliyah. Blue is on BB4.
+    const s = playGame(fresh(), 0, [...G1.slice(0, 6), 'orianna', 'jax', 'kaisa', 'sejuani', 'varus', 'taliyah', 'xayah']);
+    const filled = (id: string) => recommend(s, CHAMPIONS.length).find((r) => r.champ === id)!.reasons.some((x) => x.label === 'Opponent already filled its role');
+    expect([filled('aatrox'), filled('aphelios')]).toEqual([false, true]);
+  });
+});
+
+// ── 21. Bo5 coaching report (seriesReport.ts) ──────────────────────────────
+
+const headings = (md: string) => md.split('\n').filter((l) => l.startsWith('#'));
+
+/** Each Markdown table's rows split into the same number of cells. */
+function expectSquareTables(md: string) {
+  let width = 0;
+  for (const l of md.split('\n')) {
+    const cells = l.startsWith('|') ? l.split(/(?<!\\)\|/).length : 0;
+    if (cells && width) expect(cells, l).toBe(width);
+    width = cells;
+  }
+}
+
+describe('Bo5 coaching report', () => {
+  const g5 = buildPreset('c9-vs-icl-bo5-g5');
+
+  it('lays out the Silver Scrapes Game 5 series with all 40 locks', () => {
+    const before = toJSON(g5);
+    const { filename, markdown } = buildSeriesReport(g5);
+    expect(filename).toBe('draftbook-cloud9-vs-ironclad-report.md');
+    expect(headings(markdown)).toEqual([
+      '# Draftbook coaching report: Cloud9 vs Ironclad',
+      '## Series summary',
+      '## Game-by-game drafts',
+      '### G1 · C9 Blue vs ICL Red · C9 win',
+      '### G2 · ICL Blue vs C9 Red · ICL win',
+      '### G3 · C9 Blue vs ICL Red · C9 win',
+      '### G4 · ICL Blue vs C9 Red · ICL win',
+      '### G5 · C9 Blue vs ICL Red · draft in progress',
+      '## Tier-1 meta cliff (G1→G5)',
+      '## Pool survival and pinch bans',
+      '### Pinch-ban targets vs ICL · G5',
+      '## Coach gameplan notes',
+    ]);
+    const locked = g5.games.slice(0, 4).flatMap((g) => [...gamePicks(g).blue, ...gamePicks(g).red]);
+    expect(locked).toHaveLength(40);
+    for (const id of locked) expect(markdown).toContain(`| ${champ(id).name} (`);
+    for (const row of [
+      '| Series score | C9 2–2 ICL (Bo5) |',
+      '| Cumulative Fearless locks | 40/71 going into G5 |',
+      '| Slot | Blue · Cloud9 | Red · Ironclad |',
+      '| Bans | Kalista, Rumble, K\'Sante, Leona, Renata Glasc | Azir, Vi, Rell, Alistar, Jax |',
+      '| Role | G1 | G2 | G3 | G4 | G5 | Cliff |',
+      '| BOT | 4 | 2 (Ezreal, Kalista) | 0 | 0 | 0 | **G3** |',
+      '| MID | C9 Mid: none left | CRITICAL · 0 | Cinder: Galio | CRITICAL · 1 |',
+      '1. **Pool break:** Galio (24.7), Cinder (MID)',
+      '- C9: Maokai hid TOP/JGL/SUP into Phase 2 (locked JGL)',
+      '> Silver Scrapes, 2–2: open on Galio',
+      'Data: synthetic scrim data, not official Riot or GRID stats.',
+    ]) {
+      expect(markdown).toContain(row);
+    }
+    expectSquareTables(markdown);
+    expect(toJSON(g5)).toBe(before);
+    expect(buildSeriesReport(g5).markdown).toBe(markdown);
+  });
+
+  it('notes live flex picks, projected cliff columns and Soft Fearless lock counts', () => {
+    const demo = demoMidSeries();
+    const md = buildSeriesReport(demo).markdown;
+    expect(md).toContain('| Cumulative Fearless locks | 20/71 going into G3 (27/71 with G3\'s picks) |');
+    expect(md).toContain('- C9: Gragas FLEX TOP/JGL (assigned TOP); Tristana FLEX MID/BOT (assigned MID)');
+    expect(md).toContain('- APX: Maokai FLEX TOP/SUP (assigned SUP); Aurora FLEX TOP/MID (assigned MID); Ashe FLEX BOT/SUP (assigned BOT)');
+    expect(md).toContain('### G4 · APX Blue vs C9 Red · not drafted');
+    expect(md).toContain('| SUP | 8 | 6 | 4 | 1 (Hwei) \\* | 1 (Hwei) \\* | **G4** |');
+    expect(md).toContain('\\* Projected:');
+    expect(buildSeriesReport(setMode(demo, 'soft')).markdown).toContain('| Cumulative Fearless locks | C9 10/71, APX 10/71 going into G3');
+    const std = buildSeriesReport(setMode(demo, 'standard')).markdown;
+    expect(std).toContain('under Standard draft');
+    expectSquareTables(std);
+    for (const p of PRESETS) expectSquareTables(buildSeriesReport(p.build()).markdown);
+    expect(headings(buildSeriesReport(buildPreset('c9-vs-vg5-bo3')).markdown)).toContain('## Tier-1 meta cliff (G1→G3)');
+  });
+
+  it('neutralizes Markdown, HTML, table pipes, links and @mentions in imported and typed text', () => {
+    expect(mdSafe('@everyone |a| **b** <img> [c](https://d.e)\n`f`')).toBe(
+      '@\u200beveryone \\|a\\| \\*\\*b\\*\\* \\<img\\> \\[c\\](https://\u200bd.e) \\`f\\`',
+    );
+    expect(mdSafe('www.evil.test \u202Egnp.exe')).toBe('www.\u200bevil.test gnp.exe');
+    const apex = buildPreset('c9-vs-apx-bo5');
+    const rude: Series = {
+      ...apex,
+      title: '<script>alert(1)</script> @everyone',
+      away: {
+        ...apex.away,
+        name: '# Pipe | Break\n## Fake',
+        tag: '@here|x',
+        roster: apex.away.roster.map((p) => ({ ...p, handle: `[x](http://evil.test)|${p.role}` })),
+      },
+      notes: '# Heading\n- list\n+ list\n1. one\n2) two\n| a | b |\n<b>\n```\n@C9 https://evil.test\n===\n---\n\n> quote',
+    };
+    const md = buildSeriesReport(rude).markdown;
+    expect(md).not.toMatch(/@(everyone|here|C9)/);
+    expect(md).not.toMatch(/(?<!\\)<\/?(script|b)\b/);
+    expect(md).not.toMatch(/(?<!\\)\[x|:\/\/evil/);
+    expectSquareTables(md);
+    // No new headings, and every typed line stays inside the quote as plain text.
+    expect(headings(md)).toHaveLength(headings(buildSeriesReport(apex).markdown).length);
+    const notes = md.split('## Coach gameplan notes\n\n')[1].split('\n\n---')[0].split('\n');
+    expect(notes).toHaveLength(13);
+    for (const l of notes) expect(l).toMatch(/^>( (?![#+\-=|>`]|\d+[.)])|$)/);
+    expect(notes[0]).toBe('> \\# Heading\\');
+  });
+
+  it('builds a safe file name from any team names', () => {
+    const named = (home: string, away: string) => reportFilename({ ...g5, home: { ...g5.home, name: home }, away: { ...g5.away, name: away } });
+    expect(named('Cloud9', 'Apex Legion')).toBe('draftbook-cloud9-vs-apex-legion-report.md');
+    expect(named('../../etc/passwd', 'a<b>:"c"|d?*')).toBe('draftbook-etc-passwd-vs-a-b-c-d-report.md');
+    expect(named('🔥', '   ')).toBe('draftbook-home-vs-away-report.md');
+    expect(named('Đội Tuyển Số 1', 'x'.repeat(200))).toBe(`draftbook-đội-tuyển-số-1-vs-${'x'.repeat(40)}-report.md`);
   });
 });

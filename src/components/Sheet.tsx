@@ -20,6 +20,7 @@ import { analyzePoolSurvival, sheetPinchBans, type PoolSurvival, type RoleSurviv
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from '../engine/types';
 import type { Toast } from '../state';
 import { BriefButton } from './BriefButton';
+import { ReportButton } from './ReportButton';
 import { ShareButton } from './ShareButton';
 import { STATUS_CLASS } from './SurvivalStrip';
 import '../styles/sheet.css';
@@ -65,6 +66,7 @@ export function Sheet({ series, preset, flash, toast }: Props) {
         <div className="right">
           <ShareButton series={series} preset={preset} route="sheet" flash={flash} />
           <BriefButton series={series} flash={flash} />
+          <ReportButton series={series} flash={flash} />
           <button className="primary" onClick={() => window.print()}>
             <Printer size={14} /> Print A4 Sheet
           </button>

@@ -2,9 +2,10 @@
 
 Every number on the desk comes from the formulas below. They are implemented in
 `src/engine/`, are fully deterministic (same input, same output), and are covered
-by the Vitest suite (126 tests as of v2.6: 125 in `src/engine/draft.test.ts`, and
-one server render of the stage sheet in `src/components/sheet.test.ts`). There is
-no LLM, no randomness and no network call.
+by the Vitest suite (145 tests as of v2.7: 141 in `src/engine/draft.test.ts`,
+one server render of the stage sheet in `src/components/sheet.test.ts`, and three
+for the report download and its two buttons in `src/components/export.test.ts`).
+There is no LLM, no randomness and no network call.
 
 All champion metadata (`src/data/champions.ts`) and all team/player data
 (`src/data/presets.ts`) is a hand-authored, synthetic coaching model. It is not
@@ -96,8 +97,8 @@ the reasons shown on screen.
 |---|---|
 | Denies `<player>` comfort (pinch) | `40 × pinch contribution` per player |
 | Tier-1 / Tier-2 meta threat | +12 / +5 |
-| Flex threat into two or more of `O`'s open roles | +4 |
-| `O` already filled every role this champion plays | −20 |
+| Flex threat: two or more roles `O` could still give it (§15) | +4 |
+| `O` has no listed role left for it, even if its flex picks move (§15) | −20 |
 | Counters one of our locked picks | +7 each |
 | Breaks a synergy with one of `O`'s picks | +6 each |
 | `O`'s scouted Phase-1 ban priority on this side, rate ≥ 40% (Phase 1 only) | +3 |
@@ -105,13 +106,14 @@ the reasons shown on screen.
 
 ### Picks
 
-Candidates must fit one of `A`'s open roles (primary role first, then flex) and
-must not be needed by a later game (§1).
+Candidates must fit a listed role on `A`'s side, primary first, moving `A`'s flex
+picks over if needed (§15), and must not be needed by a later game (§1).
 
 | Reason | Points |
 |---|---|
 | Tier-1 / Tier-2 / off-meta | +14 / +8 / +2 |
 | Flexed off primary role | −2 |
+| Pick Phase 1: would still hide two or more lanes (§15) | +5 |
 | Signature / Comfort / Pocket for our player in that role | +12 / +8 / +3 |
 | Synergy with one of our picks | +8 each |
 | Counters an enemy pick / countered by an enemy pick | +7 / −7 each |
@@ -233,6 +235,8 @@ the clock.
 - **Synergy (pick)**: synergy pairs with our current picks; adds missing engage
   or frontline; flags a new full-AD/AP stack or fixes an AD/AP gap.
 - **Synergy (ban)**: synergy pairs the ban breaks on the enemy side.
+- **Flex bluff (pick, Pick Phase 1)**: `Flex hides <roles> until Phase 2` when the
+  champion would still be ambiguous next to our picks (§15).
 - **Matchups**: `Punishes X <weakness>` for each drafted enemy this champion
   counters, `Countered by X` for the reverse, and before the last pick a blind
   risk list of open counters that fit an open enemy role. The weakness label is
@@ -434,3 +438,57 @@ plus Comfort pool on both teams counts 0 or 1 (§11), Galio is the only Tier-1
 champion left, and the cliff (§13) reads Bot at G3, Mid at G4, then Top, Jungle
 and Support at G5.
 
+## 15. Flex reads and concealment (v2.7)
+
+`src/engine/flex.ts`. A side is a bipartite graph between its picks and the five
+roles, with an edge for every role a champion lists (`champion.roles`).
+
+**Read.** `readFlex` enumerates every matching that seats the most picks on
+distinct listed roles (five picks have at most 1,024 combinations). A pick's
+`possibleRoles` are the roles it holds in any of them, `ambiguous` means two or
+more, and `resolvedRole` is set when it holds the same single role in all of
+them. Enumerating matchings catches what removing single-role teammates would
+miss: if two picks can only play Top or Jungle, a third cannot play either.
+
+**Off-role picks.** A champion the coach has moved to a role it does not list is
+taken at its word: it reads as that role, and the role is closed to teammates.
+When a comp cannot all play a listed role (two top-only picks), neither of those
+is marked flex or resolved.
+
+**Seating.** A new pick takes its first open listed role. If there is none, flex
+teammates move along the shortest chain that keeps everyone on a listed role. It
+goes off-role only when no such lineup exists. Undo moves teammates back when
+replaying the draft explains the board exactly, so roles rearranged by hand stay.
+
+**Concealment.** In Pick Phase 1, a candidate that would still be ambiguous next
+to its team's picks adds `+5 Flex hides <roles> until Phase 2`. It means the side
+can keep those lanes open into Phase 2; a later Phase-1 pick in one of them ends
+it early. Bans and Pick Phase 2 add nothing.
+
+**Display.** The draft columns show `FLEX · <roles>` on ambiguous picks, in place
+of the composition tags.
+
+## 16. Coaching report (v2.7)
+
+`src/engine/seriesReport.ts` builds one Markdown file,
+`draftbook-<teamA>-vs-<teamB>-report.md`. Team names are lower-cased, runs of
+other characters than letters and numbers become `-`, and each is at most 40
+characters (`home` or `away` if nothing is left).
+
+- **Series summary**: Fearless mode, score, and champions locked out of 71 going
+  into the current game and once its picks lock (per team under Soft).
+- **Game by game**: Blue and Red bans, and picks by role with draft slot. Flex
+  notes list each multi-role pick as `FLEX` (two or more roles still fit),
+  `hid … into Phase 2` (still ambiguous after its team's three Phase-1 picks) or
+  `locked`.
+- **Tier-1 cliff**: the §13 board for the series' mode (our team under Soft), G1
+  to G5 or G3, with `*` on projected cells, and the coach call.
+- **Pool survival**: the §11 counts and call for both teams, then the stage
+  sheet's pinch list for the next draft that still has our bans in it.
+- **Gameplan notes**: quoted with their line breaks, capped at 5,000 characters.
+
+Imported and typed text (title, team names and tags, player handles, notes, the
+import label) is flattened, length-capped and escaped, so Markdown formatting,
+HTML, table pipes, `$` math, `@mentions` and bare links are all inert. Control
+and bidirectional-override characters are removed. The file carries no
+timestamp, so the same series always gives the same report.

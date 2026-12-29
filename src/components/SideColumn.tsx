@@ -1,16 +1,18 @@
 import { ArrowUpDown } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
-import { DRAFT_SEQUENCE, currentStep, gameBans, seriesScore, stepLabelOf, teamOnSide, teamProfile, winsNeeded } from '../engine/draft';
+import { DRAFT_SEQUENCE, currentStep, gameBans, roleOf, seriesScore, stepLabelOf, teamOnSide, teamProfile, winsNeeded } from '../engine/draft';
+import { sideFlex } from '../engine/flex';
 import type { RolePool } from '../engine/macro';
-import { ROLES, type Role, type Series, type Side } from '../engine/types';
+import { ROLES, type Role, type RoleMap, type Series, type Side } from '../engine/types';
 import { ArchMark, Emblem, RoleCrest, archVars, archetypeOf } from './Glyphs';
 
 interface Props {
   series: Series;
   side: Side;
   pools: RolePool[];
-  ghost: { role: Role; id: string } | null;
+  /** This side's lineup if the highlighted champion were locked now. */
+  preview: RoleMap | null;
   /** Champion previewed for this side's ban when it is on the clock. */
   banGhost: string | null;
   swapSel: Role | null;
@@ -23,7 +25,7 @@ const BAN_STEPS: Record<Side, number[]> = {
   red: DRAFT_SEQUENCE.filter((s) => s.kind === 'ban' && s.side === 'red').map((s) => s.index),
 };
 
-export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSwapPick, onDropSwap }: Props) {
+export function SideColumn({ series, side, pools, preview, banGhost, swapSel, onSwapPick, onDropSwap }: Props) {
   const g = series.games[series.active];
   const team = teamOnSide(g, side);
   const prof = teamProfile(series, team);
@@ -34,6 +36,7 @@ export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSw
   const need = winsNeeded(series);
   const roster = prof.roster;
   const [dragOver, setDragOver] = useState<Role | null>(null);
+  const flex = new Map(sideFlex(g.roles[side]).map((f) => [f.champ, f]));
 
   return (
     <aside className={`side ${side}`} aria-label={`${side} side`}>
@@ -92,11 +95,16 @@ export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSw
       <div className="picks">
         {ROLES.map((role) => {
           const id = g.roles[side][role];
-          const isGhost = !id && ghost?.role === role;
+          // A plate is previewed when locking the highlight would change it: the new pick, or a flex teammate moving over.
+          const next = preview?.[role];
+          const isGhost = !!next && next !== id;
+          const movesFrom = isGhost ? roleOf(g.roles[side], next) : null;
           const player = roster.find((p) => p.role === role)?.handle ?? role;
-          const c = id ? champ(id) : isGhost && ghost ? champ(ghost.id) : null;
+          const c = isGhost ? champ(next) : id ? champ(id) : null;
           const arch = c ? archetypeOf(c) : null;
-          const cls = ['slot', id ? 'filled' : '', arch ? `arch-${arch}` : '', isGhost ? 'target' : '', swapSel === role ? 'swapsel' : '', dragOver === role ? 'dragover' : '']
+          const read = id && !isGhost ? flex.get(id) : null;
+          const open = read?.ambiguous ? read.possibleRoles.join('/') : null;
+          const cls = ['slot', id && !isGhost ? 'filled' : '', arch ? `arch-${arch}` : '', isGhost ? 'target' : '', swapSel === role ? 'swapsel' : '', dragOver === role ? 'dragover' : '']
             .filter(Boolean)
             .join(' ');
           return (
@@ -104,7 +112,7 @@ export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSw
               key={role}
               className={cls}
               style={arch ? archVars(arch) : undefined}
-              draggable={!!id}
+              draggable={!!id && !isGhost}
               onDragStart={(e) => {
                 e.dataTransfer.setData('text/x-draftbook-role', `${side}:${role}`);
                 e.dataTransfer.effectAllowed = 'move';
@@ -132,15 +140,21 @@ export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSw
                 <div className={`champ${!c ? ' empty' : ''}${isGhost ? ' ghost' : ''}`}>{c ? c.name : '—'}</div>
                 <div className="tags">
                   {isGhost ? (
-                    <span className="hint">Preview · Enter to lock</span>
+                    <span className="hint">{movesFrom ? `Preview · moves from ${movesFrom}` : 'Preview · Enter to lock'}</span>
                   ) : c ? (
                     <>
                       <span className={`pill dmg-${c.damage.toLowerCase()}`}>{c.damage}</span>
-                      {c.tags.slice(0, 2).map((t) => (
-                        <span key={t} className="pill">
-                          {t}
+                      {open ? (
+                        <span className="pill flex" title={`${c.name} can still play ${open}: the other team cannot read this lane yet`}>
+                          FLEX · {open}
                         </span>
-                      ))}
+                      ) : (
+                        c.tags.slice(0, 2).map((t) => (
+                          <span key={t} className="pill">
+                            {t}
+                          </span>
+                        ))
+                      )}
                     </>
                   ) : (
                     <span className="hint">{'\u00a0'}</span>
@@ -148,7 +162,7 @@ export function SideColumn({ series, side, pools, ghost, banGhost, swapSel, onSw
                 </div>
               </div>
               <div className="meta">
-                <span className="step">{id ? stepLabelOf(g, id) : ''}</span>
+                <span className="step">{id && !isGhost ? stepLabelOf(g, id) : ''}</span>
                 <button
                   className="swapbtn"
                   title={swapSel ? `Swap with ${swapSel}` : `Flex-swap ${role}`}

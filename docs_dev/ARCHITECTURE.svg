@@ -31,10 +31,10 @@
     <text x="438" y="304" fill="rgba(236,239,244,0.68)" font-size="11">damageSplit · spikeCurve · radar</text>
     <text x="438" y="320" fill="rgba(236,239,244,0.68)" font-size="11">cohesion · poolStatus · alerts</text>
     <text x="438" y="336" fill="rgba(236,239,244,0.68)" font-size="11">pinchValue · recommend (reasoned)</text>
-    <text x="438" y="353" fill="#ECEFF4" font-size="11">branchDiff.ts · compareBranches</text>
-    <text x="438" y="414" fill="#ECEFF4" font-size="11">shareLink.ts (?s= links) · cliff.ts (Tier-1)</text>
+    <text x="438" y="353" fill="#ECEFF4" font-size="11">branchDiff.ts · flex.ts (FLEX lanes)</text>
+    <text x="438" y="414" fill="#ECEFF4" font-size="11">shareLink.ts · cliff.ts · seriesReport.ts</text>
     <rect x="438" y="360" width="324" height="40" rx="2" fill="rgba(45,212,168,0.12)"/>
-    <text x="452" y="385" fill="#2DD4A8" font-size="12">126 Vitest specs · engine + sheet</text>
+    <text x="452" y="385" fill="#2DD4A8" font-size="12">145 Vitest specs · engine + UI</text>
   </g>
 
   <!-- UI -->
@@ -53,7 +53,7 @@
     <text x="1113" y="245" fill="#E63946" font-size="10" text-anchor="middle">RED</text>
     <text x="878" y="346" fill="rgba(236,239,244,0.68)" font-size="11">state.ts · localStorage persistence</text>
     <text x="878" y="364" fill="rgba(236,239,244,0.68)" font-size="11">keyboard: / ⌘K 1-5 ↵ Z</text>
-    <text x="878" y="396" fill="#ECEFF4" font-size="12">#/sheet → A4 stage sheet</text>
+    <text x="878" y="396" fill="#ECEFF4" font-size="12">#/sheet → A4 stage sheet · .md report</text>
   </g>
 
   <!-- Arrows -->
@@ -72,7 +72,7 @@
     <text x="58" y="520" fill="#ECEFF4" font-size="13">dist/ · production bundle</text>
     <text x="330" y="520" fill="#ECEFF4" font-size="13">docs/ · GitHub Pages (base ./, .nojekyll)</text>
     <text x="720" y="520" fill="#ECEFF4" font-size="13">Series JSON · ?s= share link</text>
-    <text x="980" y="520" fill="#ECEFF4" font-size="13">Printed A4 sheet</text>
+    <text x="980" y="520" fill="#ECEFF4" font-size="13">A4 sheet · .md report</text>
     <text x="58" y="542" fill="rgba(236,239,244,0.42)" font-size="11">Imports are replayed through the rules engine; illegal Fearless states are rejected.</text>
   </g>
 </svg>

@@ -1,4 +1,5 @@
 import { CHAMPION_MAP, champ, isChampion } from '../data/champions';
+import { seatPick } from './flex';
 import {
   ROLES,
   type ActionKind,
@@ -364,6 +365,27 @@ export function roleOf(map: RoleMap, champId: string): Role | null {
   return null;
 }
 
+/**
+ * The side's role map once `champId` joins it. Flex teammates move over when
+ * that keeps everyone on a listed role; otherwise it takes the first open one.
+ */
+export function placePick(map: RoleMap, champId: string): RoleMap {
+  return seatPick(map, champId) ?? { ...map, [autoRole(map, champId)]: champId };
+}
+
+/** The role map with the latest pick `champId` taken back. `rest` are the side's earlier picks. */
+function unplacePick(map: RoleMap, rest: string[], champId: string): RoleMap {
+  // Teammates that moved over for this pick move back, but only when replaying
+  // the draft explains the board exactly, so roles the coach rearranged stay.
+  const before = rest.reduce(placePick, {} as RoleMap);
+  const replay = placePick(before, champId);
+  if (ROLES.every((r) => replay[r] === map[r])) return before;
+  const out = { ...map };
+  const r = roleOf(map, champId);
+  if (r) delete out[r];
+  return out;
+}
+
 // ── Immutable update helpers ────────────────────────────────────────────────
 
 function cloneGame(g: GameDraft): GameDraft {
@@ -388,7 +410,7 @@ export function act(series: Series, champId: string): Series {
   return withGame(series, series.active, (g) => {
     const step = DRAFT_SEQUENCE[g.actions.length];
     g.actions.push(champId);
-    if (step.kind === 'pick') g.roles[step.side][autoRole(g.roles[step.side], champId)] = champId;
+    if (step.kind === 'pick') g.roles[step.side] = placePick(g.roles[step.side], champId);
     return g;
   });
 }
@@ -401,10 +423,7 @@ export function undo(series: Series): Series {
     const idx = g.actions.length - 1;
     const step = DRAFT_SEQUENCE[idx];
     const id = g.actions.pop() as string;
-    if (step.kind === 'pick') {
-      const r = roleOf(g.roles[step.side], id);
-      if (r) delete g.roles[step.side][r];
-    }
+    if (step.kind === 'pick') g.roles[step.side] = unplacePick(g.roles[step.side], gamePicks(g)[step.side], id);
     g.winner = null;
     return g;
   });

@@ -131,8 +131,9 @@ function Coach({ series, recs, ev, onLock }: Props) {
                     <small>{r.kind === 'pick' ? r.role : r.role ? `vs ${r.role}` : ''}</small>
                   </span>
                   <span className="why" style={{ display: 'block' }}>
-                    {r.reasons.slice(0, 3).map((x, k) => (
-                      <span key={k}>
+                    {/* Flex concealment leads, so truncation never hides it. */}
+                    {[...r.reasons.filter((x) => x.flex), ...r.reasons.filter((x) => !x.flex)].slice(0, 3).map((x, k) => (
+                      <span key={k} className={x.flex ? 'flexwhy' : undefined}>
                         {k > 0 && ' · '}
                         <b className={x.value >= 0 ? 'pos' : 'neg'}>{fmt(x.value)}</b> {x.label}
                       </span>
