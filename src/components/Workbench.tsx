@@ -192,6 +192,7 @@ export function Workbench(p: Props) {
         <CounterReplyDialog
           key={tree.lock.champ}
           tree={tree}
+          series={series}
           home={series.home.tag}
           away={series.away.tag}
           branchesFull={series.branches.length >= MAX_BRANCHES}

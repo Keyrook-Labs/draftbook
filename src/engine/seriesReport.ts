@@ -15,7 +15,9 @@ import {
   teamProfile,
 } from './draft';
 import { readFlex, sideFlex } from './flex';
-import { OBJECTIVES, evaluate, type Radar } from './macro';
+import { projectBranchDomino, projectFearlessDomino } from './fearlessDomino';
+import { counterReplyTree, type ForecastAction } from './lookahead';
+import { OBJECTIVES, evaluate, recommend, type Radar } from './macro';
 import { analyzePoolSurvival, sheetPinchBans, type RoleSurvival } from './poolSurvival';
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from './types';
 
@@ -238,8 +240,72 @@ function notesSection(notes: string): string[] {
   return ['## Coach gameplan notes', '', ...(text ? quoted : ['No gameplan notes yet.'])];
 }
 
+const moveLabel = (m: ForecastAction) => `${m.slot} ${champ(m.champ).name}${m.role ? ` (${m.role})` : ''}`;
+const signedEdge = (n: number) => `${n < 0 ? '−' : '+'}${Math.abs(n).toFixed(1)}`;
+
+function counterReplyDominoSection(series: Series): string[] {
+  const g = activeGame(series);
+  const step = currentStep(g);
+  const top = step?.kind === 'pick' && teamOnSide(g, step.side) === 'home' ? recommend(series, 1)[0] : null;
+  const tree = top ? counterReplyTree(series, top.champ) : null;
+  if (!tree && series.branches.length === 0) return [];
+
+  const out = ['## 2-Ply Counter-Reply & Fearless Domino', ''];
+  if (tree) {
+    const lockLine = [tree.lock, ...tree.followThrough].map(moveLabel).join(' + ');
+    out.push(`Top Coach lock for G${g.n} (${tagOf(series, 'home')}): **${lockLine}** (edge before reply ${signedEdge(tree.beforeReplyEdge)}).`, '');
+    if (tree.lines.length) {
+      out.push(
+        ...table(
+          ['Reply Line', `${tagOf(series, 'away')} Reply`, `${tagOf(series, 'home')} Answer`, 'Edge Path', 'Next-Game Domino'],
+          tree.lines.map((line) => {
+            const picks = [tree.lock, ...tree.followThrough, ...line.replies, ...line.bridge, ...(line.answer ? [line.answer] : [])]
+              .filter((m) => m.kind === 'pick')
+              .map((m) => m.champ);
+            const domino = projectFearlessDomino(series, picks, { game: g.n });
+            const edgePath = line.answer
+              ? `${signedEdge(line.afterReplyEdge)} → ${signedEdge(line.afterAnswerEdge)}`
+              : `${signedEdge(line.afterReplyEdge)} (end)`;
+            return [
+              `#${line.rank}`,
+              line.replies.map(moveLabel).join(' + '),
+              line.answer ? moveLabel(line.answer) : line.outcome === 'final' ? 'Draft closes' : 'Hold',
+              edgePath,
+              mdSafe(domino.stagePacketNote, 80),
+            ];
+          }),
+        ),
+        '',
+      );
+    }
+  }
+  if (series.branches.length > 0) {
+    out.push(
+      ...table(
+        ['Saved Branch', 'Game', 'Next-Game Domino', `${tagOf(series, 'away')} Burns`, `${tagOf(series, 'home')} Burns`],
+        series.branches.map((branch) => {
+          const domino = projectBranchDomino(series, branch);
+          const awayBurns = domino.enemyComfortBurned.map((b) => champ(b.champion).name).join(', ') || '—';
+          const homeBurns = domino.allyComfortBurned.map((b) => champ(b.champion).name).join(', ') || '—';
+          return [
+            mdSafe(branch.label, 40),
+            `G${branch.game}`,
+            mdSafe(domino.stagePacketNote, 80),
+            awayBurns,
+            homeBurns,
+          ];
+        }),
+      ),
+    );
+  } else if (out.at(-1) === '') {
+    out.pop();
+  }
+  return out;
+}
+
 export function formatSeriesReport(series: Series): string {
   const source = series.away.source;
+  const counterSection = counterReplyDominoSection(series);
   return [
     `# Draftbook coaching report: ${mdSafe(series.title, 120)}`,
     '',
@@ -255,6 +321,7 @@ export function formatSeriesReport(series: Series): string {
     ...cliffSection(series),
     '',
     ...survivalSection(series),
+    ...(counterSection.length ? ['', ...counterSection] : []),
     '',
     ...notesSection(series.notes),
     '',

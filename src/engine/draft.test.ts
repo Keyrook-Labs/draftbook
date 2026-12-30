@@ -2138,6 +2138,7 @@ describe('Bo5 coaching report', () => {
       '## Tier-1 meta cliff (G1→G5)',
       '## Pool survival and pinch bans',
       '### Pinch-ban targets vs ICL · G5',
+      '## 2-Ply Counter-Reply & Fearless Domino',
       '## Coach gameplan notes',
     ]);
     const locked = g5.games.slice(0, 4).flatMap((g) => [...gamePicks(g).blue, ...gamePicks(g).red]);

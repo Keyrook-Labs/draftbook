@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Copy, GitBranch, X } from 'lucide-react';
 import { champ } from '../data/champions';
+import { projectFearlessDomino } from '../engine/fearlessDomino';
 import { stageCallText, type CounterReplyTree, type ForecastAction } from '../engine/lookahead';
 import type { TeamCost } from '../engine/poolCost';
+import type { Series } from '../engine/types';
 import { Emblem } from './Glyphs';
 
 const points = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(1)}`;
@@ -34,6 +36,7 @@ function PoolImpact({ team, tag }: { team: TeamCost; tag: string }) {
 
 interface Props {
   tree: CounterReplyTree;
+  series?: Series;
   home: string;
   away: string;
   branchesFull: boolean;
@@ -41,13 +44,27 @@ interface Props {
   onFork: (rank: number) => void;
 }
 
-export function CounterReplyDialog({ tree, home, away, branchesFull, onClose, onFork }: Props) {
+export function CounterReplyDialog({ tree, series, home, away, branchesFull, onClose, onFork }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [rank, setRank] = useState(1);
   const [copiedCall, setCopiedCall] = useState(false);
   const line = tree.lines.find((x) => x.rank === rank);
   const game = tree.start.n;
   const nextAwayPinch = line?.poolCost[0]?.away.lost[0] ?? null;
+  const domino = useMemo(() => {
+    if (!series || !line) return null;
+    const picks = [tree.lock, ...tree.followThrough, ...line.replies, ...line.bridge, ...(line.answer ? [line.answer] : [])]
+      .filter((move) => move.kind === 'pick')
+      .map((move) => move.champ);
+    return projectFearlessDomino(series, picks, { game });
+  }, [series, tree, line, game]);
+  const newlyCritical = useMemo(() => {
+    if (!domino || domino.nextGame === null) return [];
+    return [
+      ...domino.roleShifts.enemy.filter((s) => s.newlyCritical).map((s) => `${away} ${s.role} (${s.afterComfort} left)`),
+      ...domino.roleShifts.ally.filter((s) => s.newlyCritical).map((s) => `${home} ${s.role} (${s.afterComfort} left)`),
+    ];
+  }, [domino, away, home]);
 
   const copyStageCall = () => {
     const text = stageCallText(tree, rank, home, away);
@@ -160,6 +177,14 @@ export function CounterReplyDialog({ tree, home, away, branchesFull, onClose, on
                           <p className="tree-pinch-chip">
                             <span className="mono c-gold">G{line.poolCost[0].nextGame} PINCH</span>{' '}
                             {away} loses <b>{champ(nextAwayPinch.champ).name}</b> ({nextAwayPinch.role}) from comfort pool
+                          </p>
+                        )}
+                        {domino && domino.nextGame !== null && (
+                          <p className={`tree-domino-chip${newlyCritical.length ? ' is-critical' : ''}`} id="tree-domino-readout">
+                            <span className="mono">G{domino.nextGame} DOMINO</span>{' '}
+                            {newlyCritical.length
+                              ? <>Pushes <b>{newlyCritical.join(' · ')}</b> to CRITICAL ({domino.totalLockedAfter} locked)</>
+                              : <>{domino.stagePacketNote.replace(/^G\d+\s*·\s*/, '')}</>}
                           </p>
                         )}
                         <p>Added Signature / Comfort locks and entropy from this line. Later games use recorded picks.</p>

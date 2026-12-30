@@ -1,5 +1,6 @@
 import { CHAMPIONS, champ } from '../data/champions';
 import { activeGame, currentStep, fearlessLocks, gameBans, seriesScore, teamOnSide, teamProfile } from './draft';
+import { projectBranchDomino } from './fearlessDomino';
 import { damageProfile, evaluate, pinchWatch, powerWindow, type SideEval } from './macro';
 import { ROLES, type Series, type Side, type TeamKey } from './types';
 
@@ -86,11 +87,22 @@ export function formatDiscordBrief(series: Series): string {
   });
   lines.push('**Power-spike window (game state)**', windows.join(' · '));
 
-  const imported = series.away.source;
-  lines.push(
-    imported
-      ? `-# ${tag('away')} pools from imported ${discordSafe(imported.label)} · other data synthetic`
-      : '-# Synthetic scrim data · not official Riot or GRID stats',
-  );
+  const footer = series.away.source
+    ? `-# ${tag('away')} pools from imported ${discordSafe(series.away.source.label)} · other data synthetic`
+    : '-# Synthetic scrim data · not official Riot or GRID stats';
+
+  if (series.branches.length > 0) {
+    const branchLines = ['**Saved branches · Fearless Domino**'];
+    for (const branch of series.branches.slice(0, 4)) {
+      const domino = projectBranchDomino(series, branch);
+      branchLines.push(`- ${discordSafe(branch.label, 32)} (G${branch.game}): ${domino.stagePacketNote}`);
+    }
+    const candidate = [...lines, ...branchLines, footer].join('\n');
+    if (candidate.length <= DISCORD_LIMIT) {
+      return candidate;
+    }
+  }
+
+  lines.push(footer);
   return lines.join('\n');
 }

@@ -1,6 +1,6 @@
 # How AI helped DRAFTBOOK turn a hunch into a draft plan
 
-**DRAFTBOOK v3.5.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–16**
+**DRAFTBOOK v3.6.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–17**
 
 At Game 3 BP1, a coach has seconds to weigh a strong pick against two likely replies and the comfort picks it will cost in Game 4. Our first answer was a line of forecast text. In v3.3, the coach can open **2-Ply Tree**, choose either reply, see the next legal Cloud9 answer, and fork that exact line into **Branches & Plan**. Fork the other reply and the two plans can be compared side by side. The live draft stays on the board.
 
@@ -50,7 +50,7 @@ These are replayable versions of the implementation briefs. Wave 14’s request 
 
 [30-second judge path](JUDGE.md) · [Methodology](docs_dev/METHODOLOGY.md) · [Detailed JetBrains workflow log](docs_dev/JETBRAINS_AI_WORKFLOW.md)
 
-## Wave 16 (v3.5.0)
+## Wave 16–17 (v3.5.0–v3.6.0)
 
-- The Fearless Domino projection compares a saved branch with the live picks for its game. Regression tests cover bans, shared locks, distinct team pools, and the difference between a role already at critical depth and one the branch pushes there.
-- The printable stage sheet reuses the top Coach recommendation and the existing 2-ply tree. Reproduce the printed call with Apex at G3 BP1, then fork a reply and reopen the sheet to see its saved-branch summary. Use `?demo=mid` to check a reply that closes the draft.
+- The Fearless Domino projection compares a saved branch or active 2-Ply counter-reply line with the live picks for its game (`0.089 ms p99`). Regression tests cover bans, shared locks, distinct team pools, and the difference between a role already at critical depth and one the line pushes there.
+- In v3.6.0, the live **2-Ply Counter-Reply Tree** modal surfaces the next-game **G4/G5 DOMINO** cliff readout inline without touching the hot-path board render, and both `Export Report (.md)` and `Copy Discord Brief` (`< 2,000` chars) now carry full 2-Ply and saved-branch Fearless Domino parity alongside the printable A4 Stage Sheet.

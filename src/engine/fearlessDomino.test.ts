@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { buildPreset } from '../data/presets';
+import { DISCORD_LIMIT, formatDiscordBrief } from './brief';
 import { act, saveBranch, setActive } from './draft';
 import { projectBranchDomino, projectFearlessDomino } from './fearlessDomino';
+import { formatSeriesReport } from './seriesReport';
 import { ROLES, type Player, type Role } from './types';
 
 const apex = () => buildPreset('c9-vs-apx-bo5');
@@ -100,5 +102,24 @@ describe('Hard Fearless Bo5 domino', () => {
         nextGame: null, totalLockedAfter: 0, enemyComfortBurned: [], allyComfortBurned: [], headline: 'Hard Fearless Bo5 only',
       });
     }
+  });
+
+  it('exports 2-Ply Counter-Reply & Saved Branch Domino into Markdown reports and Discord briefs (<2000 chars)', () => {
+    const base = apex();
+    const withBranches = saveBranch(saveBranch(act(base, 'aurora'), 'Aurora R1'), 'Alistar Pivot');
+    const report = formatSeriesReport(withBranches);
+    expect(report).toContain('## 2-Ply Counter-Reply & Fearless Domino');
+    expect(report).toContain('| Saved Branch | Game | Next-Game Domino | APX Burns | C9 Burns |');
+    expect(report).toContain('| Aurora R1 | G3 |');
+
+    const brief = formatDiscordBrief(withBranches);
+    expect(brief).toContain('**Saved branches · Fearless Domino**');
+    expect(brief).toContain('- Aurora R1 (G3):');
+    expect(brief.length).toBeLessThanOrEqual(DISCORD_LIMIT);
+
+    // Base series without branches still includes 2-Ply forecast table in Export Report (.md).
+    const baseReport = formatSeriesReport(base);
+    expect(baseReport).toContain('## 2-Ply Counter-Reply & Fearless Domino');
+    expect(baseReport).toContain('| Reply Line | APX Reply | C9 Answer | Edge Path | Next-Game Domino |');
   });
 });

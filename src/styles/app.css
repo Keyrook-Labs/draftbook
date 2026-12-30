@@ -1065,6 +1065,9 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .tree-pool-team > span { color: var(--ivory-2); }
 .tree-pool-team > .c-gold { color: var(--gold-hi); }
 .tree-pinch-chip { margin-top: 6px; padding: 3px 6px; border: 1px solid var(--gold-lo); border-radius: var(--r); background: var(--gold-tint); color: var(--ivory); font-size: 11px; }
+.tree-domino-chip { margin-top: 4px; padding: 3px 6px; border: 1px solid var(--hair-2); border-radius: var(--r); background: rgba(255, 255, 255, 0.03); color: var(--ivory-2); font-size: 10.5px; }
+.tree-domino-chip.is-critical { border-color: rgba(248, 113, 113, 0.45); background: rgba(248, 113, 113, 0.09); color: var(--ivory); }
+.tree-domino-chip.is-critical .mono { color: #fca5a5; }
 .tree-footer { border-top: 1px solid var(--hair); padding-top: 10px; }
 .tree-footer-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; }
 .tree-footer .tbtn { min-height: 29px; }

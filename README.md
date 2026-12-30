@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.5.0
+# DRAFTBOOK v3.6.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
@@ -38,6 +38,13 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## What's new in v3.6.0
+
+- **Live G4/G5 Fearless Domino inside the 2-Ply Counter-Reply Tree.** Opening **2-Ply Tree** (`T`) on any Coach card now projects the selected reply line through `projectFearlessDomino()`, surfacing exact newly **CRITICAL** role cliffs (`≤ 1` Tier-1 Signature/Comfort pick left in G4/G5) right inside the modal alongside the **G4 PINCH** chip.
+- **Full 2-Ply + Fearless Domino Export Parity (Markdown Report & Discord Brief).** `Export Report (.md)` now includes the structured **2-Ply Counter-Reply & Fearless Domino** table (both ranked replies, signed edge paths, next-game Domino notes, and saved branch burns), while `Copy Discord Brief` appends saved branch Fearless Domino summaries whenever branches are forked while guaranteeing `< 2,000` characters.
+
+![DRAFTBOOK v3.6.0 2-Ply Counter-Reply Tree dialog at exact 1280×800 zero-scroll showing live G4 PINCH and G4 DOMINO role-cliff readout inside the modal, paired with 1-click Fork 2-Ply Line → Branches and Copy Stage Call](docs_dev/screenshot-domino-2ply-v36.png)
 
 ## What's new in v3.5.0
 
