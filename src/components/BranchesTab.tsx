@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { tier1Cliff } from '../engine/cliff';
 import { MAX_BRANCHES, gamePicks } from '../engine/draft';
-import type { SeriesAttrition } from '../engine/macro';
+import { draftEdgeTrajectory, type SeriesAttrition } from '../engine/macro';
 import type { SeriesSim } from '../engine/seriesSim';
 import { ROLES, type Series, type TeamKey } from '../engine/types';
 import { BranchCompare } from './BranchCompare';
@@ -162,12 +162,59 @@ function Snapshots({ series, attrition, setPair, setView, onCompare, onSaveBranc
       </div>
       <div className="col">
         <Attrition series={series} a={attrition} onCliff={() => setView('cliff')} />
+        <EdgeTrajectoryStrip series={series} />
         <div className="panel-h">
           <span className="t">Macro gameplan notes</span>
           <span className="label">On stage sheet</span>
         </div>
         <textarea className="field" value={series.notes} onChange={(e) => onNotes(e.target.value)} placeholder="Level-1, 8:00 grubs vs drake, 20:00 Baron setup, side-lane assignments…" aria-label="Gameplan notes" />
       </div>
+    </div>
+  );
+}
+
+function EdgeTrajectoryStrip({ series }: { series: Series }) {
+  const traj = useMemo(() => draftEdgeTrajectory(series), [series.games, series.active]);
+  if (traj.points.length < 2) return null;
+  const maxAbs = Math.max(8, ...traj.points.map((p) => Math.abs(p.edge)));
+  const W = 132;
+  const H = 22;
+  const padX = 5;
+  const padY = 3;
+  const midY = H / 2;
+  const all = [0, ...traj.points.map((p) => p.edge)];
+  const xAt = (i: number) => padX + (i / (all.length - 1)) * (W - 2 * padX);
+  const yAt = (v: number) => midY - (v / maxAbs) * (midY - padY);
+  const pts = all.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const tp = traj.turningPoint;
+  const tpIdx = tp ? traj.points.indexOf(tp) + 1 : -1;
+  return (
+    <div className="traj-strip" role="img" aria-label={`Game ${series.games[series.active].n} draft edge trajectory`}>
+      <div className="traj-meta">
+        <span>EDGE SWING</span>
+        {tp && (
+          <b>
+            TP {tp.slot} {champ(tp.champId).short} {tp.delta >= 0 ? '+' : ''}
+            {tp.delta.toFixed(1)}
+          </b>
+        )}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
+        <line x1={padX} x2={W - padX} y1={midY} y2={midY} stroke="rgba(236,239,244,0.22)" strokeDasharray="2 2" strokeWidth="1" />
+        <polyline points={pts} fill="none" stroke="#E5E9F0" strokeWidth="1.5" />
+        {traj.points.map((p, i) => {
+          const isTp = i + 1 === tpIdx;
+          return (
+            <circle
+              key={p.slot}
+              cx={xAt(i + 1)}
+              cy={yAt(p.edge)}
+              r={isTp ? 2.8 : 1.5}
+              fill={isTp ? '#F2C94C' : p.side === 'blue' ? '#00AEEF' : '#FF5A67'}
+            />
+          );
+        })}
+      </svg>
     </div>
   );
 }

@@ -96,6 +96,10 @@
 .sh-dmg .mix .ap { background: #B9B3A6; }
 .sh-dmg .mix .td { background: #C89B3C; }
 .sh-needs { margin: 4px 0 0; padding-left: 12px; font-size: 9px; line-height: 1.25; color: #8C5A00; }
+.sh-traj { margin-top: 4px; padding-top: 3px; border-top: 1px solid #BDB8AE; }
+.sh-traj-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; font: 600 7.5px/1.2 'JetBrains Mono', monospace; color: #6B665C; margin-bottom: 1px; }
+.sh-traj-head b { color: #8C5A00; white-space: nowrap; }
+.sh-traj svg { display: block; }
 
 /* Pinch bans and opponent habits */
 .paper .databadge { align-self: center; height: 12px; color: #0F6B52; border-color: #5FA88F; background: #DDEEE6; box-shadow: none; }

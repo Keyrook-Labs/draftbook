@@ -11,6 +11,7 @@ import {
   laterUse,
   other,
   otherSide,
+  placePick,
   roleOf,
   sideOfTeam,
   teamOnSide,
@@ -306,6 +307,72 @@ export function evaluate(series: Series, gi = series.active): DraftEval {
   const blue = evaluateSide(p.blue, g.roles.blue, 'blue', teamOnSide(g, 'blue'));
   const red = evaluateSide(p.red, g.roles.red, 'red', teamOnSide(g, 'red'));
   return { blue, red, edge: round1(blue.composite - red.composite) };
+}
+
+export interface DraftTrajectoryPoint {
+  slot: string;
+  side: Side;
+  champId: string;
+  edge: number;
+  delta: number;
+}
+
+export interface DraftTrajectory {
+  points: DraftTrajectoryPoint[];
+  turningPoint: DraftTrajectoryPoint | null;
+  finalEdge: number;
+}
+
+/**
+ * Replay the active game's picks sequentially to chart Blue vs Red composite draft edge
+ * after each lock and pinpoint the single pick with the largest swing (Draft Turning Point).
+ */
+export function draftEdgeTrajectory(series: Series, gi = series.active): DraftTrajectory {
+  const g = series.games[gi];
+  const blueTeam = teamOnSide(g, 'blue');
+  const redTeam = teamOnSide(g, 'red');
+  const bluePicks: string[] = [];
+  const redPicks: string[] = [];
+  let blueRoles: RoleMap = {};
+  let redRoles: RoleMap = {};
+  let prevEdge = 0;
+  const points: DraftTrajectoryPoint[] = [];
+
+  const BASELINE = 60;
+  for (let idx = 0; idx < g.actions.length; idx++) {
+    const step = DRAFT_SEQUENCE[idx];
+    const champId = g.actions[idx];
+    if (!step || !champId || step.kind !== 'pick') continue;
+    if (step.side === 'blue') {
+      bluePicks.push(champId);
+      blueRoles = placePick(blueRoles, champId);
+    } else {
+      redPicks.push(champId);
+      redRoles = placePick(redRoles, champId);
+    }
+    const bEval = evaluateSide(bluePicks, blueRoles, 'blue', blueTeam);
+    const rEval = evaluateSide(redPicks, redRoles, 'red', redTeam);
+    // Before Red has made its first pick, compare BP1 against neutral meta baseline (60)
+    // so an empty Red roster does not create a spurious +65 cliff on pick 1.
+    const curEdge =
+      redPicks.length === 0
+        ? round1(bEval.composite - BASELINE)
+        : bluePicks.length === 0
+          ? round1(BASELINE - rEval.composite)
+          : round1(bEval.composite - rEval.composite);
+    const delta = round1(curEdge - prevEdge);
+    points.push({ slot: step.label, side: step.side, champId, edge: curEdge, delta });
+    prevEdge = curEdge;
+  }
+
+  let turningPoint: DraftTrajectoryPoint | null = null;
+  const paired = points.length >= 2 ? points.slice(1) : points;
+  for (const pt of paired) {
+    if (!turningPoint || Math.abs(pt.delta) > Math.abs(turningPoint.delta)) {
+      turningPoint = pt;
+    }
+  }
+  return { points, turningPoint, finalEdge: prevEdge };
 }
 
 // ── Fearless pool status & depletion alerts ────────────────────────────────

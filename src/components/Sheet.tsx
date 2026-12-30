@@ -18,7 +18,7 @@ import {
 } from '../engine/draft';
 import { projectBranchDomino } from '../engine/fearlessDomino';
 import { counterReplyTree, type ForecastAction } from '../engine/lookahead';
-import { OBJECTIVES, damageProfile, evaluate, powerWindow, recommend, type GamePhase } from '../engine/macro';
+import { OBJECTIVES, damageProfile, draftEdgeTrajectory, evaluate, powerWindow, recommend, type GamePhase } from '../engine/macro';
 import { forecastPoolCost } from '../engine/poolCost';
 import { analyzePoolSurvival, sheetPinchBans, type PoolSurvival, type RoleSurvival } from '../engine/poolSurvival';
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from '../engine/types';
@@ -473,7 +473,56 @@ function DamageSpikes({ series }: { series: Series }) {
           ))}
         </ul>
       )}
+      <SheetTrajectory series={series} />
     </section>
+  );
+}
+
+function SheetTrajectory({ series }: { series: Series }) {
+  const traj = draftEdgeTrajectory(series);
+  if (traj.points.length < 2) return null;
+  const maxAbs = Math.max(8, ...traj.points.map((p) => Math.abs(p.edge)));
+  const W = 210;
+  const H = 28;
+  const padX = 8;
+  const padY = 4;
+  const midY = H / 2;
+  const all = [0, ...traj.points.map((p) => p.edge)];
+  const xAt = (i: number) => padX + (i / (all.length - 1)) * (W - 2 * padX);
+  const yAt = (v: number) => midY - (v / maxAbs) * (midY - padY);
+  const pts = all.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const tp = traj.turningPoint;
+  const tpIdx = tp ? traj.points.indexOf(tp) + 1 : -1;
+  return (
+    <div className="sh-traj" aria-label={`Pick-by-pick draft edge trajectory, final ${traj.finalEdge >= 0 ? '+' : ''}${traj.finalEdge.toFixed(1)}`}>
+      <div className="sh-traj-head">
+        <span>EDGE TRAJECTORY (BLUE + / RED −)</span>
+        {tp && (
+          <b>
+            TP {tp.slot} {champ(tp.champId).short} {tp.delta >= 0 ? '+' : ''}
+            {tp.delta.toFixed(1)}
+          </b>
+        )}
+      </div>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} aria-hidden="true">
+        <line x1={padX} x2={W - padX} y1={midY} y2={midY} stroke="#B9B3A6" strokeDasharray="2 2" strokeWidth="0.9" />
+        <polyline points={pts} fill="none" stroke="#15181E" strokeWidth="1.6" />
+        {traj.points.map((p, i) => {
+          const isTp = i + 1 === tpIdx;
+          return (
+            <circle
+              key={p.slot}
+              cx={xAt(i + 1)}
+              cy={yAt(p.edge)}
+              r={isTp ? 3 : 1.7}
+              fill={isTp ? '#C89B3C' : p.side === 'blue' ? '#0077B6' : '#B91C1C'}
+              stroke={isTp ? '#15181E' : 'none'}
+              strokeWidth={isTp ? 0.9 : 0}
+            />
+          );
+        })}
+      </svg>
+    </div>
   );
 }
 
