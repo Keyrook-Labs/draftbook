@@ -103,7 +103,7 @@ export interface SidePicks {
   red: string[];
 }
 
-export function gamePicks(game: GameDraft): SidePicks {
+export function gamePicks(game: Pick<GameDraft, 'actions'>): SidePicks {
   const out: SidePicks = { blue: [], red: [] };
   game.actions.forEach((id, i) => {
     const s = DRAFT_SEQUENCE[i];

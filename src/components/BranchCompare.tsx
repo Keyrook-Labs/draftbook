@@ -5,6 +5,7 @@ import { sideOfTeam } from '../engine/draft';
 import type { PowerWindow } from '../engine/macro';
 import { compareCost, type LineCost, type TeamCost } from '../engine/poolCost';
 import { ROLES, type Branch, type Series, type TeamKey } from '../engine/types';
+import { FearlessDominoStrip } from './FearlessDominoStrip';
 
 interface Props {
   series: Series;
@@ -87,6 +88,7 @@ export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
         Load
       </button>
       {costRow(burn)}
+      <FearlessDominoStrip series={series} branch={branch} />
     </div>
   );
 

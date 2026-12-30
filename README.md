@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.4.0
+# DRAFTBOOK v3.5.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
@@ -38,6 +38,13 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## What's new in v3.5.0
+
+- **Fearless Domino.** Saved branches show which Tier-1 Signature and Comfort picks each team loses for the next game and which roles newly drop to one or zero options. Each strip compares the branch with the live draft for that game under Hard Fearless Bo5 rules (`0.089 ms p99`).
+- **A4 Stage Sheet.** The top Coach pick now prints with the opponent’s top reply, our counter-answer when one remains, the projected Fearless pinch through G5, and a summary of saved branches.
+
+![DRAFTBOOK v3.5.0 Branches & Plan side-by-side comparison at exact 1280×800 zero-scroll showing live G4 Fearless Domino Strips on both plans alongside Win Now vs. Burn Tomorrow pool costs](docs_dev/screenshot-domino-branches-v35.png)
 
 ## New in v3.4.0 · LoL Wave 15
 
@@ -227,7 +234,7 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # Vitest (269 tests with STL_DATA_DIR; 264 run offline)
+npm test             # Vitest (301 tests with STL_DATA_DIR; 296 run offline)
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 

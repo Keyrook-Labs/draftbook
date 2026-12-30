@@ -1,6 +1,6 @@
 # How AI helped DRAFTBOOK turn a hunch into a draft plan
 
-**DRAFTBOOK v3.4.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Wave 15**
+**DRAFTBOOK v3.5.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–16**
 
 At Game 3 BP1, a coach has seconds to weigh a strong pick against two likely replies and the comfort picks it will cost in Game 4. Our first answer was a line of forecast text. In v3.3, the coach can open **2-Ply Tree**, choose either reply, see the next legal Cloud9 answer, and fork that exact line into **Branches & Plan**. Fork the other reply and the two plans can be compared side by side. The live draft stays on the board.
 
@@ -49,3 +49,8 @@ These are replayable versions of the implementation briefs. Wave 14’s request 
 4. Run **Build Pages**, then **Run Tests**. For the corpus-backed pass, set `STL_DATA_DIR` to the local clone in a personal copy of **Run Tests** or the shell. Run `npm run grid:backtest` with the same variable to reproduce Proof. In the desk, use Apex G3 at BP1 to fork both reply lines. Use `?demo=mid` at 1280×800 to see the closing RP5 response with the G4/G5 cost.
 
 [30-second judge path](JUDGE.md) · [Methodology](docs_dev/METHODOLOGY.md) · [Detailed JetBrains workflow log](docs_dev/JETBRAINS_AI_WORKFLOW.md)
+
+## Wave 16 (v3.5.0)
+
+- The Fearless Domino projection compares a saved branch with the live picks for its game. Regression tests cover bans, shared locks, distinct team pools, and the difference between a role already at critical depth and one the branch pushes there.
+- The printable stage sheet reuses the top Coach recommendation and the existing 2-ply tree. Reproduce the printed call with Apex at G3 BP1, then fork a reply and reopen the sheet to see its saved-branch summary. Use `?demo=mid` to check a reply that closes the draft.

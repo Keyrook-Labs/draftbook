@@ -5,6 +5,7 @@ import { CHAMPIONS, champ } from '../data/champions';
 import { RIOT_LEGAL_NOTICE, SYNTHETIC_NOTICE } from '../data/presets';
 import {
   DRAFT_SEQUENCE,
+  act,
   currentStep,
   fearlessLocks,
   gamePicks,
@@ -15,7 +16,10 @@ import {
   teamOnSide,
   teamProfile,
 } from '../engine/draft';
-import { OBJECTIVES, damageProfile, evaluate, powerWindow, type GamePhase } from '../engine/macro';
+import { projectBranchDomino } from '../engine/fearlessDomino';
+import { counterReplyTree, type ForecastAction } from '../engine/lookahead';
+import { OBJECTIVES, damageProfile, evaluate, powerWindow, recommend, type GamePhase } from '../engine/macro';
+import { forecastPoolCost } from '../engine/poolCost';
 import { analyzePoolSurvival, sheetPinchBans, type PoolSurvival, type RoleSurvival } from '../engine/poolSurvival';
 import { ROLES, type FearlessMode, type GameDraft, type Series, type Side, type TeamKey } from '../engine/types';
 import type { Toast } from '../state';
@@ -88,7 +92,10 @@ export function Sheet({ series, preset, flash, toast, note }: Props) {
         </div>
         <div className="sh-row sh-bottom">
           <SurvivalTable series={series} survival={survival} />
-          <CoachNotes notes={series.notes} />
+          <div className="sh-coach-column">
+            <CounterReplyPacket series={series} />
+            <CoachNotes notes={series.notes} />
+          </div>
         </div>
         <footer className="sh-foot">
           <span>
@@ -106,6 +113,67 @@ export function Sheet({ series, preset, flash, toast, note }: Props) {
         </div>
       )}
     </div>
+  );
+}
+
+const packetMove = ({ champ: id, slot, role }: ForecastAction) => `${slot} ${champ(id).name}${role ? ` (${role})` : ''}`;
+
+function CounterReplyPacket({ series }: { series: Series }) {
+  const g = series.games[series.active];
+  const step = currentStep(g);
+  const top = step?.kind === 'pick' && teamOnSide(g, step.side) === 'home' ? recommend(series, 1)[0] : null;
+  const tree = top ? counterReplyTree(series, top.champ) : null;
+  const line = tree?.lines[0];
+  const costs = line?.poolCost ?? (tree ? forecastPoolCost(
+    series, [tree.lock, ...tree.followThrough].reduce((draft, move) => act(draft, move.champ), series),
+  ) : []);
+  const noCarry = series.mode === 'standard' ? 'Standard draft carries no locks'
+    : `G${g.n} is the final game`;
+  return (
+    <section className="sh-packet">
+      <h2>2-Ply Counter-Reply &amp; Next-Game Fearless Pinch</h2>
+      {tree ? (
+        <div className="sh-packet-forecast">
+          <dl className="sh-reply-line">
+            <div>
+              <dt>Lock · {series.home.tag}</dt>
+              <dd>{[tree.lock, ...tree.followThrough].map(packetMove).join(' + ')}</dd>
+            </div>
+            <div>
+              <dt>Opponent Top Reply · {series.away.tag}</dt>
+              <dd>{line ? line.replies.map(packetMove).join(' + ') : tree.stop === 'final' ? 'Draft closes' : 'No legal reply'}</dd>
+            </div>
+            <div>
+              <dt>Our Counter-Answer</dt>
+              <dd>{line?.answer ? packetMove(line.answer) : line?.outcome === 'final' ? 'Draft closes' : line ? 'Hold' : '—'}</dd>
+            </div>
+          </dl>
+          <dl className="sh-packet-pinch">
+            {costs.length ? costs.map(({ nextGame, home, away }) => {
+              const target = away.lost[0];
+              return (
+                <div key={nextGame}>
+                  <dt>G{nextGame} Pinch Alert</dt>
+                  <dd>{target ? `${series.away.tag} loses ${champ(target.champ).name} (${target.role})`
+                    : home.lost.length ? `${series.home.tag} loses ${home.lost.length} comfort ${home.lost.length === 1 ? 'pick' : 'picks'}`
+                    : 'No new comfort burns'}</dd>
+                </div>
+              );
+            }) : <div><dt>Fearless carryover</dt><dd>{noCarry}</dd></div>}
+          </dl>
+        </div>
+      ) : <p className="sh-packet-empty">{step ? `Forecast available on a legal ${series.home.tag} pick turn.` : 'Draft complete.'}</p>}
+      {series.branches.length > 0 && (
+        <div className="sh-packet-branches">
+          <h3>Saved Branch Domino</h3>
+          <ul>
+            {series.branches.map((branch) => (
+              <li key={branch.id}><b>{branch.label}</b> · {projectBranchDomino(series, branch).stagePacketNote}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }
 

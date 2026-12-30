@@ -8,6 +8,7 @@ import type { SeriesSim } from '../engine/seriesSim';
 import { ROLES, type Series, type TeamKey } from '../engine/types';
 import { BranchCompare } from './BranchCompare';
 import { CliffView } from './CliffView';
+import { FearlessDominoStrip } from './FearlessDominoStrip';
 import { RoleCrest } from './Glyphs';
 
 export type PlanView = 'compare' | 'snapshots' | 'cliff';
@@ -103,15 +104,14 @@ function Snapshots({ series, attrition, setPair, setView, onCompare, onSaveBranc
         </form>
         <div className="branches">
           {series.branches.map((b) => {
-            const bg = { ...g, blueTeam: b.blueTeam, actions: b.actions, roles: b.roles };
-            const picks = gamePicks(bg);
+            const picks = gamePicks(b);
             const cur = b.game === g.n && b.actions.join() === g.actions.join() && b.blueTeam === g.blueTeam;
             const blueTag = b.blueTeam === 'home' ? series.home.tag : series.away.tag;
             const redTag = b.blueTeam === 'home' ? series.away.tag : series.home.tag;
             return (
               <div key={b.id} className={`branch${cur ? ' cur' : ''}`}>
-                <div className="bl">
-                  <GitBranch size={11} /> {b.label}
+                <div className="bl" title={b.label}>
+                  <GitBranch size={11} /> <span>{b.label}</span>
                 </div>
                 <div className="bm">
                   G{b.game} · {b.actions.length}/20 {cur ? '· ACTIVE' : ''}
@@ -127,6 +127,7 @@ function Snapshots({ series, attrition, setPair, setView, onCompare, onSaveBranc
                 <div className="bm">
                   <span className="c-blue">{blueTag}</span> {picks.blue.length}/5 · <span className="c-red">{redTag}</span> {picks.red.length}/5
                 </div>
+                <FearlessDominoStrip series={series} branch={b} />
                 <div className="ba">
                   <button className="tbtn" onClick={() => onLoadBranch(b.id)} disabled={cur}>
                     Load

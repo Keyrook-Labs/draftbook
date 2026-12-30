@@ -684,17 +684,27 @@ button:disabled { cursor: not-allowed; }
 
 /* ── Branches & plan ────────────────────────────────── */
 .plan { display: grid; grid-template-columns: 1fr 276px; gap: 14px; height: 100%; }
-.branches { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 6px; }
-.branch { border: 1px solid var(--hair); border-radius: var(--r); background: var(--plate); box-shadow: var(--spec); padding: 7px; display: flex; flex-direction: column; gap: 4px; min-height: 190px; }
+.branches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin-top: 6px; }
+.branch { border: 1px solid var(--hair); border-radius: var(--r); background: var(--plate); box-shadow: var(--spec); padding: 6px; display: flex; flex-direction: column; gap: 3px; min-height: 190px; min-width: 0; }
 .branch.cur { border-color: var(--ivory-3); }
 .branch.slot-empty { border-style: dashed; display: grid; place-items: center; color: var(--ivory-4); font: 500 10px var(--f-ui); background: none; box-shadow: none; }
 .branch .bl { font: 700 14px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.03em; }
+.branch:not(.cta) .bl { display: flex; align-items: center; gap: 4px; }
+.branch .bl svg { flex: none; }
+.branch .bl span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .branch .bm { font: 500 9px/1 var(--f-mono); color: var(--ivory-3); }
-.branch ol { margin: 0; padding: 0; list-style: none; font: 500 10px/1.45 var(--f-ui); }
+.branch ol { margin: 0; padding: 0; list-style: none; font: 500 10px/1.25 var(--f-ui); }
 .branch ol li { display: flex; justify-content: space-between; gap: 4px; }
 .branch ol li span:last-child { color: var(--ivory-2); }
 .branch .ba { margin-top: auto; display: flex; gap: 4px; }
 .branch .ba .tbtn { padding: 4px 7px; font-size: 10px; }
+.domino-strip { min-width: 0; padding: 4px 5px; border: 1px solid var(--hair); background: var(--obsidian); border-radius: var(--r); font: 500 9px/12px var(--f-mono); }
+.domino-head { display: flex; justify-content: space-between; align-items: baseline; gap: 4px; color: var(--ivory-3); white-space: nowrap; overflow: hidden; }
+.domino-head b { color: var(--gold-hi); flex: none; }
+.domino-head span { overflow: hidden; text-overflow: ellipsis; }
+.domino-row { color: var(--ivory-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.domino-row b { color: var(--ivory); }
+.domino-critical, .domino-critical b { color: var(--gold-hi); }
 .save-row { display: flex; gap: 6px; align-items: center; }
 .field { height: 26px; padding: 0 8px; border: 1px solid var(--hair-2); border-radius: var(--r); background: linear-gradient(180deg, #0B0F17, #10151F); outline: 0; font: 500 11.5px var(--f-ui); }
 .field:focus { border-color: var(--ivory-3); }
@@ -897,6 +907,7 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .cmp-head .label { flex: 1; min-width: 0; }
 .cmp-score { display: grid; grid-template-columns: minmax(0, 1fr) 128px minmax(0, 1fr); gap: 5px; }
 .cmp-line { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto auto; column-gap: 8px; row-gap: 4px; align-items: center; padding: 5px 7px; }
+.cmp-line .domino-strip { grid-column: 1 / -1; }
 .cmp-cost { grid-column: 1 / -1; min-width: 0; display: flex; justify-content: space-between; gap: 8px; overflow: hidden; font: 600 9px/11px var(--f-mono); white-space: nowrap; }
 .cmp-cost b { color: var(--ivory-3); font-weight: 600; }
 .cmp-tag {
@@ -928,7 +939,7 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .cmp th.c-red { color: var(--red); }
 .cmp td { border-bottom: 1px solid var(--hair); white-space: nowrap; overflow: hidden; }
 .cmp-picks th:first-child { width: 28px; vertical-align: bottom; }
-.cmp-picks td { height: 23px; padding: 0 2px; font: 600 11.5px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.02em; }
+.cmp-picks td { height: 18px; padding: 0 2px; font: 600 11.5px/1 var(--f-display); text-transform: uppercase; letter-spacing: 0.02em; }
 .cmp-picks td.rl { padding: 0; font: 500 9px/1 var(--f-mono); color: var(--ivory-3); }
 .cmp-picks td.same { color: var(--ivory-3); }
 .cmp-picks td.diff { color: var(--ivory); background: rgba(200, 155, 60, 0.13); }
