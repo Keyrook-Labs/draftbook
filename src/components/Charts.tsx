@@ -1,4 +1,4 @@
-import type { DamageSplit, Radar, SpikeCurve } from '../engine/macro';
+import type { DamageProfile, DamageSplit, Radar, SpikeCurve } from '../engine/macro';
 
 const BLUE = '#00AEEF';
 const RED = '#E63946';
@@ -9,12 +9,31 @@ export function DamageBar({ who, cls, d }: { who: string; cls: string; d: Damage
   return (
     <div className="dmg-row">
       <span className={`who ${cls}`}>{who}</span>
-      <div className="bar" role="img" aria-label={`${who} ${d.physical}% physical, ${d.magic}% magic`}>
-        <span className="ph" style={{ width: `${d.physical}%` }}>
-          {d.physical >= 18 ? `AD ${d.physical}` : ''}
+      <DamageStack label={who} profile={{ ad: d.physical, ap: d.magic }} inlineLabels />
+    </div>
+  );
+}
+
+export function DamageStack({ label, profile, inlineLabels = false }: {
+  label: string;
+  profile: (Pick<DamageProfile, 'ad' | 'ap'> & Partial<Pick<DamageProfile, 'trueDmg'>>) | null;
+  inlineLabels?: boolean;
+}) {
+  const segments = [
+    { name: 'AD', cls: 'ph', value: profile?.ad },
+    { name: 'AP', cls: 'mg', value: profile?.ap },
+    { name: 'True', cls: 'td', value: profile?.trueDmg },
+  ];
+  const description = profile
+    ? segments.flatMap(({ name, value }) => value === undefined ? [] : [`${value}% ${name}`]).join(', ')
+    : 'No damage data';
+  return (
+    <div className="bar" role="img" aria-label={`${label}: ${description}`} title={description}>
+      {segments.map(({ name, cls, value }) => value ? (
+        <span aria-hidden="true" className={cls} key={name} style={{ width: `${value}%` }}>
+          {inlineLabels && value >= 18 && `${name} ${value}`}
         </span>
-        <span className="mg">{d.magic >= 18 ? `AP ${d.magic}` : ''}</span>
-      </div>
+      ) : null)}
     </div>
   );
 }

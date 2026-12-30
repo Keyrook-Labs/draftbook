@@ -2,9 +2,10 @@ import { useMemo, type ReactNode } from 'react';
 import { champ } from '../data/champions';
 import { COMFORT_FLOOR, compareBranches, type BranchLine, type Burn, type PoolDiff, type TeamDiff } from '../engine/branchDiff';
 import { sideOfTeam } from '../engine/draft';
-import type { PowerWindow } from '../engine/macro';
+import type { PowerWindow, SpikeCurve } from '../engine/macro';
 import { compareCost, type LineCost, type TeamCost } from '../engine/poolCost';
 import { ROLES, type Branch, type Series, type TeamKey } from '../engine/types';
+import { DamageStack } from './Charts';
 import { FearlessDominoStrip } from './FearlessDominoStrip';
 
 interface Props {
@@ -20,10 +21,12 @@ interface Props {
 const signed = (v: number) => (v > 0 ? `+${v}` : v < 0 ? `−${Math.abs(v)}` : '0');
 const short = (id: string | null) => (id ? champ(id).short : '—');
 const PHASE = { early: 'Early', mid: 'Mid', late: 'Late' } as const;
+const PHASES = ['early', 'mid', 'late'] as const;
 const peakText = (w: PowerWindow | null) => (w ? `${PHASE[w.phase]}${w.lead === null ? ' peak' : ` +${w.lead}`}` : 'none');
 const span = (from: number, to: number) => (from >= to ? `G${from}` : `G${from}–G${to}`);
 const MAX_BURNS = 6;
 const MAX_POOL_ROWS = 5;
+const COMFORT_PIPS = 5;
 
 /** Side-by-side diff of two saved branches. All numbers come from `compareBranches`. */
 export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
@@ -174,17 +177,7 @@ export function BranchCompare({ series, a, b, onPick, onLoad, toggle }: Props) {
             </div>
           ))}
           <div className="cmp-sub">{tag('home')} spike curve, B − A</div>
-          <div className="cmp-curve">
-            {(['early', 'mid', 'late'] as const).map((k) => {
-              const v = d.teams[0].spikes.delta?.[k];
-              return (
-                <span key={k}>
-                  <small>{PHASE[k]}</small>
-                  <b className={v && v > 0 ? 'c-mint' : v && v < 0 ? 'neg' : ''}>{v === undefined ? '—' : signed(v)}</b>
-                </span>
-              );
-            })}
-          </div>
+          <SpikeDelta curve={d.teams[0].spikes.delta} />
         </section>
 
         <section className="cmp-card" aria-label="Fearless fallout">
@@ -207,32 +200,67 @@ function PickCells({ a, b, cls, gap }: { a: string | null; b: string | null; cls
 function DamageDiff({ team, who }: { team: TeamDiff; who: string }) {
   const { a, b, delta } = team.damage;
   return (
-    <table className="cmp-dmg">
-      <thead>
-        <tr>
-          <th>{who} damage</th>
-          <th>AD</th>
-          <th>AP</th>
-          <th>True</th>
-        </tr>
-      </thead>
-      <tbody>
+    <div className="cmp-dmg">
+      <div className="cmp-dmg-head">
+        <span>{who} damage</span>
+        <span className="cmp-dmg-key">
+          <span><i className="ph" /> AD</span>
+          <span><i className="mg" /> AP</span>
+          <span><i className="td" /> True</span>
+        </span>
+      </div>
+      <div className="cmp-dmg-pair">
         {([['A', a], ['B', b]] as const).map(([k, v]) => (
-          <tr key={k}>
-            <td>{k}</td>
-            <td>{v ? v.ad : '—'}</td>
-            <td>{v ? v.ap : '—'}</td>
-            <td>{v ? v.trueDmg : '—'}</td>
-          </tr>
+          <div key={k}>
+            <div className="cmp-dmg-values" aria-hidden="true">
+              <b>{k}</b>
+              <span>{v ? `${v.ad} / ${v.ap} / ${v.trueDmg}` : '—'}</span>
+            </div>
+            <DamageStack label={`Branch ${k} damage`} profile={v} />
+          </div>
         ))}
-        <tr className="delta">
-          <td>Δ</td>
-          <td>{delta ? signed(delta.ad) : '—'}</td>
-          <td>{delta ? signed(delta.ap) : '—'}</td>
-          <td>{delta ? signed(delta.trueDmg) : '—'}</td>
-        </tr>
-      </tbody>
-    </table>
+      </div>
+      <div className="cmp-dmg-delta" title="Damage share change in percentage points · AD / AP / True">
+        <span>B − A</span>
+        <span>{delta ? [delta.ad, delta.ap, delta.trueDmg].map(signed).join(' / ') : '—'}</span>
+      </div>
+    </div>
+  );
+}
+
+function SpikeDelta({ curve }: { curve: SpikeCurve | null }) {
+  // All three phases share a zero and a scale, with at least ten points on either side.
+  const max = Math.max(10, ...PHASES.map((phase) => Math.abs(curve?.[phase] ?? 0)));
+  return (
+    <div className="cmp-curve">
+      {PHASES.map((phase) => {
+        const value = curve?.[phase];
+        const sign = value === undefined || value === 0 ? '' : value > 0 ? 'up' : 'down';
+        return (
+          <div className={`cmp-phase ${sign}`.trimEnd()} key={phase}>
+            <small>{PHASE[phase]}</small>
+            <span className="cmp-phase-track" aria-hidden="true">
+              {!!value && <i style={{ width: `${(Math.abs(value) / max) * 50}%` }} />}
+            </span>
+            <b>{value === undefined ? '—' : signed(value)}</b>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function ComfortPips({ count }: { count: number }) {
+  const state = count === 0 ? 'empty' : count < COMFORT_FLOOR ? 'low' : '';
+  return (
+    <span className={`cmp-comfort ${state}`.trimEnd()}>
+      <span className="pool-segments" aria-hidden="true">
+        {Array.from({ length: COMFORT_PIPS }, (_, i) => (
+          <i key={i} className={i < count ? 'open' : undefined} />
+        ))}
+      </span>
+      <b>{count}</b>
+    </span>
   );
 }
 
@@ -294,8 +322,8 @@ function Fallout({ series, a, b, onlyA, onlyB, shared, pools, tag, sideCls }: Fa
                 <span className={sideCls(p.team)}>{tag(p.team)}</span> {p.role} {p.team === 'away' && <em>{p.player}</em>}
               </td>
               {[p.a, p.b].map((n, i) => (
-                <td key={i} className={n.after < COMFORT_FLOOR ? 'low' : ''} title={`${n.before} before this game, ${n.after} after`}>
-                  {n.after}
+                <td key={i} title={`${n.before} before this game, ${n.after} after`}>
+                  <ComfortPips count={n.after} />
                 </td>
               ))}
             </tr>
@@ -306,7 +334,7 @@ function Fallout({ series, a, b, onlyA, onlyB, shared, pools, tag, sideCls }: Fa
         {rows.length === 0
           ? `Both leave every role pool at ${COMFORT_FLOOR}+ scouted picks`
           : rows.some(low)
-            ? `Gold: under ${COMFORT_FLOOR} scouted picks left${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more pools differ` : ''}`
+            ? `Gold 1 · Crimson 0${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more pools differ` : ''}`
             : `No pool drops under ${COMFORT_FLOOR}${rows.length > MAX_POOL_ROWS ? ` · +${rows.length - MAX_POOL_ROWS} more differ` : ''}`}
       </div>
     </>

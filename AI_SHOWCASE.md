@@ -1,10 +1,28 @@
 # How AI helped DRAFTBOOK turn a hunch into a draft plan
 
-**DRAFTBOOK v3.7.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–18**
+**DRAFTBOOK v3.8.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–19**
 
 At Game 3 BP1, a coach has seconds to weigh a strong pick against two likely replies and the comfort picks it will cost in Game 4. Our first answer was a line of forecast text. In v3.3, the coach can open **2-Ply Tree**, choose either reply, see the next legal Cloud9 answer, and fork that exact line into **Branches & Plan**. Fork the other reply and the two plans can be compared side by side. The live draft stays on the board.
 
 The work was a series of small AI-assisted changes reviewed through shared WebStorm run configurations, Junie guidelines, and reproducible tests. This is DRAFTBOOK’s case study for the $1,000 Best AI-Powered Workflow Story bonus. [December 29 “Tell Your AI Story” announcement](https://cloud9.devpost.com/updates/47942-tell-your-ai-story)
+
+## JetBrains Tool Matrix & Verification Pipeline
+
+| JetBrains Tool | Committed Evidence in Repo | Role in DRAFTBOOK |
+| --- | --- | --- |
+| **WebStorm / IntelliJ IDEA** | [`.idea/runConfigurations/`](.idea/runConfigurations/) (`Dev_Server`, `Run_Tests`, `Build_Pages`) + [`.idea/inspectionProfiles/Project_Default.xml`](.idea/inspectionProfiles/Project_Default.xml) | Strict TypeScript type checking, unused-symbol inspections, Vitest gutter runners, and one-click GitHub Pages verification. |
+| **Junie (AI Coding Agent)** | [`.junie/guidelines.md`](.junie/guidelines.md) + [`AGENTS.md`](AGENTS.md) | Enforced pure deterministic draft/lookahead math (`<5ms p95`), strict `1280×800` zero-scroll layout, and 8 GRID license isolation guards. |
+| **JetBrains Air** | [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md) | Parallelized pure engine/lookahead streams against desk UI & A4 Stage Sheet streams, merging only behind `310/310` Vitest specs and `1280×800` Chrome verification. |
+
+```mermaid
+flowchart LR
+  J["Junie (.junie/guidelines.md)"] --> A["JetBrains Air Parallel Streams"]
+  A --> E["Pure Draft & 2-Ply Engine (<1.2ms p95)"]
+  A --> U["1280×800 Desk UI & A4 Stage Sheet"]
+  E --> V["310/310 Vitest + 745-Series GRID Backtest + 8 License Guards"]
+  U --> V
+  V --> P["Zero-Scroll 1280×800 Chrome QA & Static Pages Bundle"]
+```
 
 ![DRAFTBOOK's 1280×800 Game 3 desk with the Draft Coach, draft clock, role pools and Riot disclosure visible](docs_dev/screenshot-board.png)
 
@@ -59,3 +77,8 @@ These are replayable versions of the implementation briefs. Wave 14’s request 
 ![DRAFTBOOK v3.7.0 2-Ply Tree with the reply-to-answer swing and both teams’ G4/G5 core depth](docs_dev/screenshot-2ply-diagram-v37.png)
 
 ![DRAFTBOOK v3.7.0 Scout tab with opponent core depth and pick-priority sparkbars](docs_dev/screenshot-scout-v37.png)
+
+## Wave 19 (v3.8.0) · Graphic branch comparison
+
+- Compare branches shows AD, AP, and true damage in side-by-side stacks, Early/Mid/Late spike shifts on a shared zero line, and scouted pool depth as pips with the exact count. Gold marks one pick left and crimson marks zero.
+- The updated 1280×800 screenshots show the [branch comparison](docs_dev/screenshot-branches.png) and the [A4 Stage Sheet](docs_dev/screenshot-sheet.png) with the 2-Ply Counter-Reply and a saved branch’s Fearless Domino.
