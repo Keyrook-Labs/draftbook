@@ -73,10 +73,11 @@ export function CliffView({ series, toggle, sim, onSimulate, onUndoSim }: Props)
         <Board board={forecast.soft} title={`Soft · ${series.home.tag}`} sub="own picks" active={series.mode === 'soft'} now={now} simulated={simulated} />
         <Board board={forecast.softOpp} title={`Soft · ${series.away.tag}`} sub="own picks" active={false} now={now} simulated={simulated} />
       </div>
-      <p className={`cliff-call${own?.first ? ' hit' : ''}`}>
+      <div className={`cliff-call${own?.first ? ' hit' : ''}`}>
         <Icon size={14} />
-        <span>{cliffCall(series, forecast)}</span>
-      </p>
+        <span className="cliff-call-text">{cliffCall(series, forecast)}</span>
+        <CliffTrajectorySvg hard={forecast.hard} soft={forecast.soft} />
+      </div>
       <p className="cliff-key">
         {sim
           ? `${dryCall(series)}. Gold games are simulated; the draft is read-only until Undo Sim.`
@@ -146,5 +147,50 @@ function Cell({ row, cell, demand }: { row: CliffRole; cell: CliffCell; demand: 
         <i style={{ width: `${row.total ? (100 * cell.open.length) / row.total : 0}%` }} />
       </span>
     </td>
+  );
+}
+
+/** Compact dual-line SVG sparkline comparing Hard vs Soft Fearless Tier-1 supply from G1 to G5. */
+export function CliffTrajectorySvg({ hard, soft }: { hard: CliffBoard; soft: CliffBoard }) {
+  const count = hard.roles[0]?.cells.length ?? 0;
+  if (count < 2) return null;
+  const totals = (b: CliffBoard) =>
+    Array.from({ length: count }, (_, g) => b.roles.reduce((sum, r) => sum + (r.cells[g]?.open.length ?? 0), 0));
+  const hTotals = totals(hard);
+  const sTotals = totals(soft);
+  const maxVal = Math.max(1, ...hTotals, ...sTotals);
+  const W = 132;
+  const H = 26;
+  const padX = 6;
+  const padY = 4;
+  const xAt = (i: number) => padX + (i / (count - 1)) * (W - 2 * padX);
+  const yAt = (v: number) => H - padY - (v / maxVal) * (H - 2 * padY);
+  const pts = (arr: number[]) => arr.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const cliffIdx = hard.first ? hard.roles[0].cells.findIndex((c) => c.game === hard.first!.game) : -1;
+
+  return (
+    <div
+      className="cliff-spark"
+      role="img"
+      aria-label={`Tier-1 supply trajectory: Hard Fearless ${hTotals[0]} to ${hTotals[count - 1]}, Soft Fearless ${sTotals[0]} to ${sTotals[count - 1]}`}
+    >
+      <span className="cliff-spark-meta">
+        <i className="hard">H {hTotals[0]}→{hTotals[count - 1]}</i>
+        <i className="soft">S {sTotals[0]}→{sTotals[count - 1]}</i>
+      </span>
+      <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} aria-hidden="true">
+        <polyline className="spark-soft" points={pts(sTotals)} fill="none" />
+        <polyline className="spark-hard" points={pts(hTotals)} fill="none" />
+        {hTotals.map((v, i) => (
+          <circle
+            key={i}
+            cx={xAt(i)}
+            cy={yAt(v)}
+            r={i === cliffIdx ? 3 : 1.7}
+            className={i === cliffIdx ? 'spark-dot cliff' : 'spark-dot'}
+          />
+        ))}
+      </svg>
+    </div>
   );
 }
