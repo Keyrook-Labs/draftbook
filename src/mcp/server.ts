@@ -11,10 +11,10 @@ import { demoMidSeries } from '../data/presets';
 import { forecastCliff } from '../engine/cliff';
 import { currentStep } from '../engine/draft';
 import { counterReplyTree } from '../engine/lookahead';
-import { evaluate, recommend } from '../engine/macro';
+import { draftEdgeTrajectory, evaluate, recommend } from '../engine/macro';
 
 export const PROTOCOL_VERSION = '2024-11-05';
-export const SERVER_INFO = { name: 'draftbook-mcp', version: '3.10.0' };
+export const SERVER_INFO = { name: 'draftbook-mcp', version: '3.12.0' };
 
 export const TOOLS = [
   {
@@ -47,6 +47,11 @@ export const TOOLS = [
   {
     name: 'draftbook_grid_proof',
     description: 'Return the verified license-clean aggregate walk-forward backtest across 745 GRID LoL series (16,430 held-out picks).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'draftbook_edge_trajectory',
+    description: 'Replay locked picks in the active game sequentially to return pick-by-pick composite edge trajectory and the exact Draft Turning Point.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
 ];
@@ -100,6 +105,20 @@ export function executeTool(name: string, args: Record<string, unknown> = {}): u
 
   if (name === 'draftbook_grid_proof') {
     return BACKTEST_PROOF;
+  }
+
+  if (name === 'draftbook_edge_trajectory') {
+    const game = series.games[series.active];
+    const traj = draftEdgeTrajectory(series);
+    return {
+      game: game.n,
+      mode: series.mode,
+      finalEdge: traj.finalEdge,
+      turningPoint: traj.turningPoint
+        ? { ...traj.turningPoint, name: champ(traj.turningPoint.champId).name }
+        : null,
+      points: traj.points.map((p) => ({ ...p, name: champ(p.champId).name })),
+    };
   }
 
   throw new Error(`Unknown MCP tool: ${name}`);

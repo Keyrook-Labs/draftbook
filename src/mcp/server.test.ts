@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { handleMcpRequest, TOOLS } from './server';
 
 describe('DRAFTBOOK JetBrains Junie MCP Server', () => {
-  it('initializes and advertises all 4 Fearless coaching tools', () => {
+  it('initializes and advertises all 5 Fearless coaching tools', () => {
     const init = handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }) as { result: { serverInfo: { name: string } } };
     expect(init.result.serverInfo.name).toBe('draftbook-mcp');
     const list = handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) as { result: { tools: typeof TOOLS } };
@@ -11,6 +11,7 @@ describe('DRAFTBOOK JetBrains Junie MCP Server', () => {
       'draftbook_2ply_tree',
       'draftbook_fearless_cliff',
       'draftbook_grid_proof',
+      'draftbook_edge_trajectory',
     ]);
   });
 
@@ -31,5 +32,11 @@ describe('DRAFTBOOK JetBrains Junie MCP Server', () => {
     const proofData = JSON.parse(proof.result.content[0].text);
     expect(proofData.corpus.series).toBe(745);
     expect(proofData.pickAccuracy.eb.rate).toBe(65.8);
+
+    const traj = handleMcpRequest({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'draftbook_edge_trajectory', arguments: {} } }) as { result: { content: { text: string }[]; isError: boolean } };
+    expect(traj.result.isError).toBe(false);
+    const trajData = JSON.parse(traj.result.content[0].text);
+    expect(trajData.points.length).toBeGreaterThanOrEqual(4);
+    expect(trajData.turningPoint.slot).not.toBe('BP1');
   });
 });

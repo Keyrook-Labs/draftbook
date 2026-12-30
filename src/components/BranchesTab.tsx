@@ -204,14 +204,17 @@ function EdgeTrajectoryStrip({ series }: { series: Series }) {
         <polyline points={pts} fill="none" stroke="#E5E9F0" strokeWidth="1.5" />
         {traj.points.map((p, i) => {
           const isTp = i + 1 === tpIdx;
+          const tip = `${p.slot} ${champ(p.champId).name} · Edge ${p.edge >= 0 ? '+' : ''}${p.edge.toFixed(1)} (Δ ${p.delta >= 0 ? '+' : ''}${p.delta.toFixed(1)})`;
           return (
             <circle
               key={p.slot}
               cx={xAt(i + 1)}
               cy={yAt(p.edge)}
-              r={isTp ? 2.8 : 1.5}
+              r={isTp ? 2.8 : 1.7}
               fill={isTp ? '#F2C94C' : p.side === 'blue' ? '#00AEEF' : '#FF5A67'}
-            />
+            >
+              <title>{tip}</title>
+            </circle>
           );
         })}
       </svg>

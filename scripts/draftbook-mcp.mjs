@@ -1,3 +1,5 @@
+#!/usr/bin/env node
+
 // src/mcp/server.ts
 import * as readline from "node:readline";
 
@@ -699,6 +701,44 @@ function evaluate(series, gi = series.active) {
   const red = evaluateSide(p.red, g.roles.red, "red", teamOnSide(g, "red"));
   return { blue, red, edge: round1(blue.composite - red.composite) };
 }
+function draftEdgeTrajectory(series, gi = series.active) {
+  const g = series.games[gi];
+  const blueTeam = teamOnSide(g, "blue");
+  const redTeam = teamOnSide(g, "red");
+  const bluePicks = [];
+  const redPicks = [];
+  let blueRoles = {};
+  let redRoles = {};
+  let prevEdge = 0;
+  const points = [];
+  const BASELINE = 60;
+  for (let idx = 0; idx < g.actions.length; idx++) {
+    const step = DRAFT_SEQUENCE[idx];
+    const champId = g.actions[idx];
+    if (!step || !champId || step.kind !== "pick") continue;
+    if (step.side === "blue") {
+      bluePicks.push(champId);
+      blueRoles = placePick(blueRoles, champId);
+    } else {
+      redPicks.push(champId);
+      redRoles = placePick(redRoles, champId);
+    }
+    const bEval = evaluateSide(bluePicks, blueRoles, "blue", blueTeam);
+    const rEval = evaluateSide(redPicks, redRoles, "red", redTeam);
+    const curEdge = redPicks.length === 0 ? round1(bEval.composite - BASELINE) : bluePicks.length === 0 ? round1(BASELINE - rEval.composite) : round1(bEval.composite - rEval.composite);
+    const delta = round1(curEdge - prevEdge);
+    points.push({ slot: step.label, side: step.side, champId, edge: curEdge, delta });
+    prevEdge = curEdge;
+  }
+  let turningPoint = null;
+  const paired = points.length >= 2 ? points.slice(1) : points;
+  for (const pt of paired) {
+    if (!turningPoint || Math.abs(pt.delta) > Math.abs(turningPoint.delta)) {
+      turningPoint = pt;
+    }
+  }
+  return { points, turningPoint, finalEdge: prevEdge };
+}
 var TIER_ORDER = { Signature: 0, Comfort: 1, Pocket: 2 };
 var TIER1_BY_ROLE = new Map(ROLES.map((role) => [role, CHAMPIONS.filter((c) => c.tier === 1 && c.roles.includes(role))]));
 var COUNTERS_BY_CHAMP = new Map(CHAMPIONS.map((c) => [c.id, CHAMPIONS.filter((o) => o.counters.includes(c.id))]));
@@ -1298,7 +1338,7 @@ function counterReplyTree(series, candidate) {
 
 // src/mcp/server.ts
 var PROTOCOL_VERSION = "2024-11-05";
-var SERVER_INFO = { name: "draftbook-mcp", version: "3.10.0" };
+var SERVER_INFO = { name: "draftbook-mcp", version: "3.12.0" };
 var TOOLS = [
   {
     name: "draftbook_recommend_next",
@@ -1330,6 +1370,11 @@ var TOOLS = [
   {
     name: "draftbook_grid_proof",
     description: "Return the verified license-clean aggregate walk-forward backtest across 745 GRID LoL series (16,430 held-out picks).",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }
+  },
+  {
+    name: "draftbook_edge_trajectory",
+    description: "Replay locked picks in the active game sequentially to return pick-by-pick composite edge trajectory and the exact Draft Turning Point.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
   }
 ];
@@ -1379,6 +1424,17 @@ function executeTool(name, args = {}) {
   }
   if (name === "draftbook_grid_proof") {
     return BACKTEST_PROOF;
+  }
+  if (name === "draftbook_edge_trajectory") {
+    const game = series.games[series.active];
+    const traj = draftEdgeTrajectory(series);
+    return {
+      game: game.n,
+      mode: series.mode,
+      finalEdge: traj.finalEdge,
+      turningPoint: traj.turningPoint ? { ...traj.turningPoint, name: champ(traj.turningPoint.champId).name } : null,
+      points: traj.points.map((p) => ({ ...p, name: champ(p.champId).name }))
+    };
   }
   throw new Error(`Unknown MCP tool: ${name}`);
 }
