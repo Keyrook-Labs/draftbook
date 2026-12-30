@@ -8,7 +8,7 @@ import { OBJECTIVES, type CohesionItem, type DepletionAlert, type DraftEval, typ
 import { moveCost, type MoveCost } from '../engine/poolCost';
 import type { PoolSurvival } from '../engine/poolSurvival';
 import type { SeriesSim } from '../engine/seriesSim';
-import type { Branch, Series, TeamKey } from '../engine/types';
+import type { Branch, PoolEntry, Series, TeamKey } from '../engine/types';
 import { BranchesTab, type PlanView } from './BranchesTab';
 import { CounterReplyDialog } from './CounterReplyDialog';
 import { DamageBar, RadarChart, SpikeChart } from './Charts';
@@ -402,6 +402,72 @@ function CohList({ title, cls, items }: { title: string; cls: string; items: Coh
   );
 }
 
+function ScoutRoleRow({ pool, history }: { pool: RolePool; history: PoolEntry[] }) {
+  const core = pool.entries.filter((pick) => pick.tier !== 'Pocket');
+  const open = core.filter((pick) => pick.state === 'open').length;
+  const locked = core.filter((pick) => pick.state === 'locked').length;
+  const games = new Map(history.map((pick) => [pick.champ, pick.games]));
+  const ranked = pool.entries.map((pick) => ({ ...pick, games: games.get(pick.champ) ?? 0 }))
+    .sort((a, b) => b.games - a.games);
+  const peak = ranked[0]?.games || 1;
+  const describePick = (pick: typeof ranked[number]) =>
+    `${champ(pick.champ).name} · ${pick.tier} · ${pick.games} game${pick.games === 1 ? '' : 's'} · ${pick.state}${pick.lockGame ? ` (G${pick.lockGame})` : ''}`;
+  const visiblePicks = ranked.length > 8 ? ranked.slice(0, 7) : ranked;
+  const morePicks = ranked.slice(visiblePicks.length);
+
+  return (
+    <tr>
+      <th scope="row" className="scout-player" title={pool.player}>
+        <span className="scout-role"><RoleCrest role={pool.role} size={12} /> {pool.role}</span>
+        <span className="scout-handle">{pool.player}</span>
+      </th>
+      <td className="scout-depth">
+        {core.length ? (
+          <>
+            <span
+              className="pool-segments"
+              role="img"
+              aria-label={`${open} of ${core.length} core picks open, ${locked} Fearless-locked, ${core.length - open - locked} unavailable this game`}
+              title="Signature and Comfort picks · ivory open, gold Fearless-locked, dim unavailable this game"
+            >
+              {core.map((pick, i) => (
+                <i key={pick.champ} className={i < open ? 'open' : i < open + locked ? 'locked' : undefined} aria-hidden="true" />
+              ))}
+            </span>
+            <span className="scout-depth-counts">
+              <b className={open <= 2 ? 'c-gold' : undefined}>{open}/{core.length}</b>
+              <span className={locked ? 'c-gold' : 'muted'}>{locked} lock</span>
+            </span>
+          </>
+        ) : <span className="muted" title="No Signature or Comfort picks scouted">—</span>}
+      </td>
+      <td>
+        {ranked.length ? (
+          <div className="scout-priority">
+            {visiblePicks.map((pick) => (
+              <span
+                className={`scout-pick is-${pick.state}`}
+                key={pick.champ}
+                role="img"
+                aria-label={describePick(pick)}
+                title={describePick(pick)}
+              >
+                <span>{champ(pick.champ).short}</span>
+                <span className="scout-spark" aria-hidden="true"><i style={{ width: `${(100 * pick.games) / peak}%` }} /></span>
+              </span>
+            ))}
+            {morePicks.length > 0 && (
+              <span className="scout-pick muted" role="img" aria-label={morePicks.map(describePick).join('; ')} title={morePicks.map(describePick).join('\n')}>
+                +{morePicks.length}
+              </span>
+            )}
+          </div>
+        ) : <span className="muted">No picks scouted</span>}
+      </td>
+    </tr>
+  );
+}
+
 function Scout({ series, oppPools, pinch, survival, canBanNow, onLock, onImportLog }: Props) {
   const opp = series.away;
   const g = series.games[series.active];
@@ -428,34 +494,23 @@ function Scout({ series, oppPools, pinch, survival, canBanNow, onLock, onImportL
         }
       />
       <div className="col">
-        <div className="panel-h scout-pools" title="S signature · C comfort · P pocket">
+        <div className="panel-h scout-pools">
           <span className="t">
-            {opp.name} {opp.source ? 'pools' : 'comfort pools'}
+            {opp.name} pools
           </span>
-          {opp.source ? <DataBadge source={opp.source} /> : <span className="label">S sig · C comfort · P pocket</span>}
+          {opp.source && <DataBadge source={opp.source} />}
         </div>
-        <table className="roster">
+        <table className="roster" aria-label={`${opp.name} role pools and pick priority`}>
+          <thead>
+            <tr>
+              <th scope="col">Player</th>
+              <th scope="col" title="Signature and Comfort picks">Core depth</th>
+              <th scope="col" title="Games played, scaled to each role's most-played champion">Pick priority · games</th>
+            </tr>
+          </thead>
           <tbody>
             {oppPools.map((rp) => (
-              <tr key={rp.role}>
-                <td className="rl">
-                  <RoleCrest role={rp.role} size={12} /> {rp.role}
-                </td>
-                <td className="hd">{rp.player}</td>
-                <td>
-                  <div className="chips">
-                    {rp.entries.map((e) => (
-                      <span key={e.champ} className={`chip ${e.state}${e.tier === 'Signature' ? ' sig' : ''}`} title={`${champ(e.champ).name} · ${e.tier} · ${e.state}${e.lockGame ? ` (G${e.lockGame})` : ''}`}>
-                        <i>{e.tier[0]}</i>
-                        {champ(e.champ).short}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td className={`ct${rp.open <= 2 ? ' c-gold' : ''}`}>
-                  {rp.open}/{rp.total}
-                </td>
-              </tr>
+              <ScoutRoleRow key={rp.role} pool={rp} history={opp.roster.find((player) => player.role === rp.role)?.pool ?? []} />
             ))}
           </tbody>
         </table>

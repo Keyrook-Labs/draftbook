@@ -1,6 +1,6 @@
 # How AI helped DRAFTBOOK turn a hunch into a draft plan
 
-**DRAFTBOOK v3.6.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–17**
+**DRAFTBOOK v3.7.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL), Waves 15–18**
 
 At Game 3 BP1, a coach has seconds to weigh a strong pick against two likely replies and the comfort picks it will cost in Game 4. Our first answer was a line of forecast text. In v3.3, the coach can open **2-Ply Tree**, choose either reply, see the next legal Cloud9 answer, and fork that exact line into **Branches & Plan**. Fork the other reply and the two plans can be compared side by side. The live draft stays on the board.
 
@@ -53,6 +53,9 @@ These are replayable versions of the implementation briefs. Wave 14’s request 
 ## Wave 16–18 (v3.5.0–v3.7.0) · Fearless Domino & Graphic 2-Ply Branching Diagram
 
 - The Fearless Domino projection compares a saved branch or active 2-Ply counter-reply line with the live picks for its game (`0.089 ms p99`). Regression tests cover bans, shared locks, distinct team pools, and the difference between a role already at critical depth and one the line pushes there.
-- In v3.6.0–v3.7.0, the live **2-Ply Counter-Reply Tree** modal adds an **interactive SVG 2-Ply branching diagram** (`Our Lock → #1/#2 Enemy Replies → Counter-Answer`) alongside the **G4/G5 DOMINO** cliff readout and proportional **score sparkbars** on every Coach recommendation card, verified at exact **`1280×800` zero-scroll (`scrollHeight === 800`, `297/297` Vitest PASS)**.
+- The **2-Ply Counter-Reply Tree** pairs the branching diagram with G4/G5 core-depth mini-bars and entropy deltas for both teams. At Alistar BP1, the two-pick reply leaves Cloud9 at −7.4 and the BP2 answer ends at −7.9, a −0.5 swing from the reply.
+- The **Scout** roster shows each player’s open core picks, Fearless locks, and pick-priority bars scaled to the most-played champion in their role. Both views fit the 1280×800 desk.
 
-![DRAFTBOOK v3.7.0 2-Ply Counter-Reply Tree modal with interactive SVG branching diagram and Fearless Domino readout](docs_dev/screenshot-2ply-diagram-v37.png)
+![DRAFTBOOK v3.7.0 2-Ply Tree with the reply-to-answer swing and both teams’ G4/G5 core depth](docs_dev/screenshot-2ply-diagram-v37.png)
+
+![DRAFTBOOK v3.7.0 Scout tab with opponent core depth and pick-priority sparkbars](docs_dev/screenshot-scout-v37.png)

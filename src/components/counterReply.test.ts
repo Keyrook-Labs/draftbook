@@ -72,6 +72,37 @@ describe('2-ply drilldown in the live desk', () => {
     expect(saved()).toEqual(series);
   });
 
+  it('shows the resulting edge, signed swing and both teams’ core depth for each selected reply', () => {
+    mount();
+    click('.tree-trigger');
+    expect(by('.tree-slot-context').textContent).toBe('2-pick reply vs 1-pick response');
+    expect(Array.from(document.querySelectorAll('.tree-edge-stat'), (stat) => stat.textContent))
+      .toEqual(['After reply −7.4', 'Resulting edge −7.9', 'Swing vs reply −0.5']);
+    expect(Array.from(document.querySelectorAll('.tree-pool-row'), (row) => row.firstElementChild?.textContent)).toEqual(['G4', 'G5']);
+    for (const row of document.querySelectorAll('.tree-pool-row')) {
+      const [home, away] = Array.from(row.querySelectorAll('.tree-pool-team'));
+      expect(home.textContent).toContain('H 55 → 46Δ−9');
+      expect(away.textContent).toContain('H 58 → 32Δ−26');
+      expect(Array.from(home.querySelectorAll<HTMLElement>('.tree-entropy-meter i'), (bar) => bar.style.width)).toEqual(['55%', '46%']);
+      expect(Array.from(away.querySelectorAll<HTMLElement>('.tree-entropy-meter i'), (bar) => bar.style.width)).toEqual(['58%', '32%']);
+      for (const impact of [home, away]) {
+        const segments = impact.querySelector('.pool-segments')!;
+        const open = segments.querySelectorAll('.open').length;
+        expect(segments.querySelectorAll('.locked')).toHaveLength(2);
+        expect(segments.getAttribute('aria-label')).toBe(`${open} of ${open + 2} core picks remain, 2 newly locked`);
+      }
+    }
+
+    click('.tree-option:nth-child(2)');
+    expect(Array.from(document.querySelectorAll('.tree-edge-stat'), (stat) => stat.textContent))
+      .toEqual(['After reply −6.8', 'Resulting edge −7.1', 'Swing vs reply −0.3']);
+    click('.tree-close');
+    click('.rec-card:nth-child(4) .tree-trigger');
+    expect(Array.from(document.querySelectorAll('.tree-edge-stat'), (stat) => stat.textContent))
+      .toEqual(['After reply −5.3', 'Resulting edge +0.1', 'Swing vs reply +5.4']);
+    expect(by('.tree-edge-stat.is-swing b').className).toBe('pos');
+  });
+
   it('supports T on the default highlight, focused alternates, and Escape without leaking draft hotkeys', () => {
     const series = mount();
     key('t');
@@ -145,6 +176,8 @@ describe('2-ply drilldown in the live desk', () => {
     mount();
     key('t');
     expect(by('.tree-answer').textContent).toContain('Enemy reply closes the draft');
+    expect(by('.tree-edge-stat.is-swing').textContent).toBe('Swing vs reply 0.0');
+    expect(document.querySelector('.tree-slot-context')).toBeNull();
     expect(by('.tree-ledger').textContent).toMatch(/G4.+G5/);
     click('.tree-close');
     expect(activeGame(saved()).actions).toHaveLength(6);

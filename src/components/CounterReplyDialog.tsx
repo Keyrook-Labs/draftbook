@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRight, Check, Copy, GitBranch, X } from 'lucide-react';
 import { champ } from '../data/champions';
+import { sideOfTeam } from '../engine/draft';
 import { projectFearlessDomino } from '../engine/fearlessDomino';
-import { stageCallText, type CounterReplyTree, type ForecastAction } from '../engine/lookahead';
+import { stageCallText, type CounterReplyLine, type CounterReplyTree, type ForecastAction } from '../engine/lookahead';
 import type { TeamCost } from '../engine/poolCost';
-import type { Series } from '../engine/types';
+import { ROLES, type Series, type Side } from '../engine/types';
 import { Emblem } from './Glyphs';
 
 const points = (value: number) => `${value < 0 ? '−' : '+'}${Math.abs(value).toFixed(1)}`;
@@ -24,13 +25,54 @@ function Moves({ actions }: { actions: ForecastAction[] }) {
   );
 }
 
-function PoolImpact({ team, tag }: { team: TeamCost; tag: string }) {
+function PoolImpact({ team, tag, side }: { team: TeamCost; tag: string; side: Side }) {
+  const before = ROLES.reduce((sum, role) => sum + team.before[role], 0);
+  const after = ROLES.reduce((sum, role) => sum + team.after[role], 0);
   const names = team.lost.map(({ champ: id, role }) => `${champ(id).name} (${role})`).join(', ');
+  const delta = team.hBefore !== null && team.hAfter !== null ? team.hAfter - team.hBefore : null;
   return (
-    <span className="tree-pool-team" title={names || 'No additional Signature or Comfort picks locked'}>
-      <b>{tag}</b> <span className={team.lost.length ? 'c-gold' : 'muted'}>{team.lost.length ? `−${team.lost.length}` : '0'} core</span>
-      <span>H {team.hBefore === null ? '—' : `${team.hBefore} → ${team.hAfter}`}</span>
+    <span className="tree-pool-team">
+      <span className="tree-pool-meta">
+        <b className={`c-${side}`}>{tag}</b>
+        <b title="Signature and Comfort picks remaining out of the pre-line pool">{delta === null ? '—' : `${after}/${before}`}</b>
+      </span>
+      <span
+        className={`pool-segments side-${side}`}
+        role="img"
+        aria-label={delta === null ? 'No comfort data' : `${after} of ${before} core picks remain, ${team.lost.length} newly locked`}
+        title={names ? `New locks: ${names}` : delta === null ? 'No comfort data' : 'No additional core picks locked'}
+      >
+        {Array.from({ length: Math.max(1, before) }, (_, i) => (
+          <i key={i} className={i < after ? 'open' : i < before ? 'locked' : undefined} aria-hidden="true" />
+        ))}
+      </span>
+      <span className="tree-pool-meta" title="Pool entropy (0–100) before and after the forecast line">
+        <span>H {delta === null ? '—' : `${team.hBefore} → ${team.hAfter}`}</span>
+        {delta !== null && (
+          <>
+            <span className="tree-entropy-meter" aria-hidden="true">
+              <i style={{ width: `${team.hBefore}%` }} />
+              <i style={{ width: `${team.hAfter}%` }} />
+            </span>
+            <b className={delta < 0 ? 'c-gold' : 'muted'}>Δ{delta < 0 ? `−${Math.abs(delta)}` : delta}</b>
+          </>
+        )}
+      </span>
     </span>
+  );
+}
+
+function AnswerEdge({ line }: { line: CounterReplyLine }) {
+  const swing = Math.round((line.afterAnswerEdge - line.afterReplyEdge) * 10) / 10 || 0;
+  return (
+    <div className="tree-edge-path">
+      <span className="tree-edge-stat">After reply <b>{points(line.afterReplyEdge)}</b></span>
+      <ArrowRight size={12} aria-hidden="true" />
+      <span className="tree-edge-stat is-result">Resulting edge <b className={mood(line.afterAnswerEdge)}>{points(line.afterAnswerEdge)}</b></span>
+      <span className="tree-edge-stat is-swing">
+        Swing vs reply <b className={mood(swing)}>{swing ? points(swing) : '0.0'}</b>
+      </span>
+    </div>
   );
 }
 
@@ -188,27 +230,33 @@ export function CounterReplyDialog({ tree, series, home, away, branchesFull, onC
               <section className="tree-answer" aria-label={`G${game} counter-answer for reply ${rank}`}>
                 <h3>G{game} · Our counter-answer</h3>
                 <div aria-live="polite">
-                  {line.answer ? <Moves actions={[line.answer]} /> :
-                    <p>{line.outcome === 'final' ? 'Enemy reply closes the draft. No allied pick remains.' : 'No legal continuation remains.'}</p>}
+                  {line.answer ? (
+                    <div className="tree-answer-moves">
+                      <Moves actions={[line.answer]} />
+                      {line.replies.length > 1 && (
+                        <span className="tree-slot-context">{line.replies.length}-{line.replies[0].kind} reply vs 1-pick response</span>
+                      )}
+                    </div>
+                  ) : <p>{line.outcome === 'final' ? 'Enemy reply closes the draft. No allied pick remains.' : 'No legal continuation remains.'}</p>}
                   {line.bridge.length > 0 && (
                     <div className="tree-bridge">
-                      <span className="tree-kicker">Intervening slots</span>
+                      <span className="tree-kicker">Intervening slots included in swing</span>
                       <Moves actions={line.bridge} />
                     </div>
                   )}
-                  <div className="tree-edge-path">
-                    <span>After reply <b>{points(line.afterReplyEdge)}</b></span>
-                    {(line.answer || line.bridge.length > 0) && (
-                      <><ArrowRight size={12} /><span>{line.answer ? 'After answer' : 'End of line'} <b>{points(line.afterAnswerEdge)}</b></span></>
-                    )}
-                  </div>
+                  <AnswerEdge line={line} />
                   <div className="tree-ledger" aria-label="Fearless pool cost">
-                    <span className="tree-kicker">Fearless pool cost</span>
+                    <div className="tree-ledger-head">
+                      <span className="tree-kicker">Fearless pool cost</span>
+                      {line.poolCost.length > 0 && <span className="muted">Core left · <span className="c-gold">Gold = new locks</span></span>}
+                    </div>
                     {line.poolCost.length ? (
                       <>
                         {line.poolCost.map((cost) => (
                           <div className="tree-pool-row" key={cost.nextGame}>
-                            <b>G{cost.nextGame}</b> <PoolImpact team={cost.home} tag={home} /> <PoolImpact team={cost.away} tag={away} />
+                            <b>G{cost.nextGame}</b>
+                            <PoolImpact team={cost.home} tag={home} side={sideOfTeam(tree.start, 'home')} />
+                            <PoolImpact team={cost.away} tag={away} side={sideOfTeam(tree.start, 'away')} />
                           </div>
                         ))}
                         {nextAwayPinch && (
@@ -225,7 +273,6 @@ export function CounterReplyDialog({ tree, series, home, away, branchesFull, onC
                               : <>{domino.stagePacketNote.replace(/^G\d+\s*·\s*/, '')}</>}
                           </p>
                         )}
-                        <p className="muted">Core Signature/Comfort locks &amp; entropy delta for next games.</p>
                       </>
                     ) : <p>{tree.mode === 'standard' ? 'Standard draft carries no locks.' : `G${game} is the last game. No pool cost carries forward.`}</p>}
                   </div>

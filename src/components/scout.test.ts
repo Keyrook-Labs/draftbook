@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -45,6 +46,7 @@ const scoutTab = (series: Series) =>
   );
 
 const sheet = (series: Series) => renderToStaticMarkup(createElement(Sheet, { series, preset: 'c9-vs-apx-bo5', flash: noop, toast: null }));
+const roster = (series: Series) => new DOMParser().parseFromString(scoutTab(series), 'text/html').querySelector('.roster')!;
 
 describe('imported match log on the desk and the stage sheet', () => {
   const apex = buildPreset('c9-vs-apx-bo5');
@@ -69,5 +71,46 @@ describe('imported match log on the desk and the stage sheet', () => {
     expect(text(scoutTab(apex))).toContain('Jungle path start top-side');
     expect(text(sheet(apex))).not.toContain('(proxy)');
     expect(text(sheet(series))).toContain(`${series.away.tag} pools from imported ${kind} · ${games} games. Other data is synthetic, not official Riot or GRID stats.`);
+  });
+});
+
+describe('Scout role pool graphics', () => {
+  const apex = buildPreset('c9-vs-apx-bo5');
+
+  it('counts core availability separately from Fearless locks and shows historical pick priority', () => {
+    const top = roster(apex).querySelector('tbody tr')!;
+    expect(top.querySelector('th')?.textContent).toContain('Bastion');
+    const depth = top.querySelector('.pool-segments')!;
+    expect(depth.getAttribute('aria-label')).toBe('2 of 5 core picks open, 2 Fearless-locked, 1 unavailable this game');
+    expect(depth.querySelectorAll('i')).toHaveLength(5);
+    expect(depth.querySelectorAll('i.locked')).toHaveLength(2);
+    const picks = top.querySelectorAll('.scout-pick');
+    expect(picks).toHaveLength(6);
+    expect(picks[0].getAttribute('aria-label')).toBe("K'Sante · Signature · 17 games · locked (G2)");
+    expect(picks[0].querySelector('i')?.style.width).toBe('100%');
+    expect(picks[1].getAttribute('aria-label')).toContain('Gnar · Signature · 12 games');
+    expect(parseFloat(picks[1].querySelector('i')!.style.width)).toBeCloseTo(100 * 12 / 17);
+    expect(picks[5].getAttribute('aria-label')).toContain('Jayce · Pocket · 3 games');
+  });
+
+  it('renders missing pool data explicitly and keeps imported pick history', () => {
+    const series = applyScoutProfile(apex, importMatchData(SAMPLE_GRID_JSON).profile);
+    const table = roster(series);
+    expect(table.querySelectorAll('tbody tr')).toHaveLength(5);
+    expect(table.querySelector('.scout-pick')?.getAttribute('aria-label')).toContain('1 game ·');
+    const emptyTop = { ...series, away: { ...series.away, roster: series.away.roster.filter((player) => player.role !== 'TOP') } };
+    const top = roster(emptyTop).querySelector('tbody tr')!;
+    expect(top.querySelector('.scout-depth')?.textContent).toBe('—');
+    expect(top.textContent).toContain('No picks scouted');
+  });
+
+  it('keeps a deep imported roster within two priority rows while listing the remaining picks', () => {
+    const [top, ...players] = apex.away.roster;
+    const additional = ['aatrox', 'gragas', 'sion'].map((champ) => ({ champ, tier: 'Pocket' as const, games: 1, winRate: 50 }));
+    const series = { ...apex, away: { ...apex.away, roster: [{ ...top, pool: [...top.pool, ...additional] }, ...players] } };
+    const picks = roster(series).querySelectorAll('tbody tr:first-child .scout-pick');
+    expect(picks).toHaveLength(8);
+    expect(picks[7].textContent).toBe('+2');
+    expect(picks[7].getAttribute('aria-label')).toMatch(/Gragas.+Sion/);
   });
 });
