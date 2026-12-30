@@ -50,7 +50,9 @@ These are replayable versions of the implementation briefs. Wave 14’s request 
 
 [30-second judge path](JUDGE.md) · [Methodology](docs_dev/METHODOLOGY.md) · [Detailed JetBrains workflow log](docs_dev/JETBRAINS_AI_WORKFLOW.md)
 
-## Wave 16–17 (v3.5.0–v3.6.0)
+## Wave 16–18 (v3.5.0–v3.7.0) · Fearless Domino & Graphic 2-Ply Branching Diagram
 
 - The Fearless Domino projection compares a saved branch or active 2-Ply counter-reply line with the live picks for its game (`0.089 ms p99`). Regression tests cover bans, shared locks, distinct team pools, and the difference between a role already at critical depth and one the line pushes there.
-- In v3.6.0, the live **2-Ply Counter-Reply Tree** modal surfaces the next-game **G4/G5 DOMINO** cliff readout inline without touching the hot-path board render, and both `Export Report (.md)` and `Copy Discord Brief` (`< 2,000` chars) now carry full 2-Ply and saved-branch Fearless Domino parity alongside the printable A4 Stage Sheet.
+- In v3.6.0–v3.7.0, the live **2-Ply Counter-Reply Tree** modal adds an **interactive SVG 2-Ply branching diagram** (`Our Lock → #1/#2 Enemy Replies → Counter-Answer`) alongside the **G4/G5 DOMINO** cliff readout and proportional **score sparkbars** on every Coach recommendation card, verified at exact **`1280×800` zero-scroll (`scrollHeight === 800`, `297/297` Vitest PASS)**.
+
+![DRAFTBOOK v3.7.0 2-Ply Counter-Reply Tree modal with interactive SVG branching diagram and Fearless Domino readout](docs_dev/screenshot-2ply-diagram-v37.png)

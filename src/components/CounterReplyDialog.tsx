@@ -119,6 +119,44 @@ export function CounterReplyDialog({ tree, series, home, away, branchesFull, onC
         </section>
         {line ? (
           <>
+            <div className="tree-diagram" aria-hidden="true">
+              <svg viewBox="0 0 680 74" width="100%" height="74">
+                <defs>
+                  <linearGradient id="db-edge-on" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#00aeef" />
+                    <stop offset="100%" stopColor="#f0d28a" />
+                  </linearGradient>
+                </defs>
+                <rect x="4" y="19" width="150" height="36" rx="4" fill="#141b28" stroke="#00aeef" strokeWidth="1.4" />
+                <text x="14" y="33" fill="#8fb3d4" fontSize="8.5" fontFamily="var(--f-mono)" fontWeight="600">{home} LOCK · {tree.lock.slot}</text>
+                <text x="14" y="47" fill="#eceff4" fontSize="12" fontFamily="var(--f-display)" fontWeight="700">{champ(tree.lock.champ).name.toUpperCase()}</text>
+                {tree.lines.slice(0, 2).map((item, idx) => {
+                  const y = idx === 0 ? 19 : 55;
+                  const active = item.rank === rank;
+                  const replyNames = item.replies.map((r) => champ(r.champ).short).join(' + ');
+                  return (
+                    <g key={item.rank} className={`td-branch${active ? ' is-on' : ''}`} onClick={() => setRank(item.rank)} style={{ cursor: 'pointer' }}>
+                      <path d={`M154 37 C 190 37, 186 ${y}, 220 ${y}`} fill="none" stroke={active ? 'url(#db-edge-on)' : '#2b3446'} strokeWidth={active ? 2.2 : 1.2} />
+                      <rect x="220" y={y - 15} width="206" height="30" rx="4" fill={active ? '#1d1a12' : '#111622'} stroke={active ? '#c89b3c' : '#2b3446'} strokeWidth={active ? 1.5 : 1} />
+                      <text x="230" y={y - 2} fill={active ? '#f0d28a' : '#7b879a'} fontSize="8.5" fontFamily="var(--f-mono)" fontWeight="600">#{item.rank} {away} {item.replies[0].kind.toUpperCase()}</text>
+                      <text x="230" y={y + 10} fill={active ? '#eceff4' : '#9ca7ba'} fontSize="11" fontFamily="var(--f-display)" fontWeight="700">{replyNames.toUpperCase()}</text>
+                      <text x="418" y={y + 4} textAnchor="end" fill={item.netSwing < 0 ? '#f87171' : '#2dd4a8'} fontSize="9.5" fontFamily="var(--f-mono)" fontWeight="700">{points(item.netSwing)}</text>
+                      {active && (
+                        <path d={`M426 ${y} C 452 ${y}, 452 37, 476 37`} fill="none" stroke="#2dd4a8" strokeWidth="2.2" />
+                      )}
+                    </g>
+                  );
+                })}
+                <rect x="476" y="16" width="198" height="42" rx="4" fill="#101d21" stroke="#2dd4a8" strokeWidth="1.4" />
+                <text x="486" y="31" fill="#2dd4a8" fontSize="8.5" fontFamily="var(--f-mono)" fontWeight="600">{home} COUNTER-ANSWER</text>
+                <text x="486" y="47" fill="#eceff4" fontSize="12" fontFamily="var(--f-display)" fontWeight="700">
+                  {line.answer ? `${champ(line.answer.champ).name.toUpperCase()} (${line.answer.slot})` : 'DRAFT CLOSES'}
+                </text>
+                <text x="665" y="47" textAnchor="end" fill={line.afterAnswerEdge >= 0 ? '#2dd4a8' : '#f87171'} fontSize="10" fontFamily="var(--f-mono)" fontWeight="700">
+                  {points(line.afterAnswerEdge)}
+                </text>
+              </svg>
+            </div>
             <div className="tree-columns">
               <section aria-label={`${away} ranked replies`}>
                 <h3>{away} · Likely replies</h3>
@@ -187,7 +225,7 @@ export function CounterReplyDialog({ tree, series, home, away, branchesFull, onC
                               : <>{domino.stagePacketNote.replace(/^G\d+\s*·\s*/, '')}</>}
                           </p>
                         )}
-                        <p>Added Signature / Comfort locks and entropy from this line. Later games use recorded picks.</p>
+                        <p className="muted">Core Signature/Comfort locks &amp; entropy delta for next games.</p>
                       </>
                     ) : <p>{tree.mode === 'standard' ? 'Standard draft carries no locks.' : `G${game} is the last game. No pool cost carries forward.`}</p>}
                   </div>

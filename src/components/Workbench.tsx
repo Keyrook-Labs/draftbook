@@ -248,6 +248,8 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock, highlight, onTree, tr
         <div className="recs">
           {recs.map((r, i) => {
             const c = champ(r.champ);
+            const topScore = Math.max(1, recs[0]?.score ?? 1);
+            const scorePct = Math.max(12, Math.min(100, Math.round((r.score / topScore) * 100)));
             // The #1 call shows its whole sum. The alternates show their leading reason.
             const lead = i === 0;
             // Flex concealment leads, so it is read first and truncation never hides it.
@@ -261,6 +263,7 @@ function Coach({ series, recs, ev, flexAlert, sim, onLock, highlight, onTree, tr
               <div key={r.champ} className={`rec-card${preview ? ' has-preview' : ''}`} data-tree-candidate={hasTree ? r.champ : undefined}>
                 <button
                   className={lead ? 'rec lead' : 'rec alt'}
+                  style={{ '--rec-pct': `${scorePct}%` } as React.CSSProperties}
                   data-highlighted={r.champ === highlight ? '' : undefined}
                   data-split={split === null ? undefined : ''}
                   onClick={() => onLock(r.champ)}

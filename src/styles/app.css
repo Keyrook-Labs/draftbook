@@ -507,10 +507,16 @@ button:disabled { cursor: not-allowed; }
 
 .recs { display: flex; flex-direction: column; gap: 2px; }
 .rec {
+  position: relative; overflow: hidden;
   display: grid; align-items: center; text-align: left;
   padding: 5px 7px; border: 1px solid var(--hair); border-radius: var(--r);
   background: linear-gradient(100deg, #161D2B 0%, #10151F 100%); box-shadow: var(--spec), 0 2px 6px rgba(0, 0, 0, 0.28);
 }
+.rec::after {
+  content: ''; position: absolute; left: 0; bottom: 0; height: 2px; width: var(--rec-pct, 0%);
+  background: linear-gradient(90deg, rgba(45, 212, 168, 0.35), rgba(45, 212, 168, 0.85)); pointer-events: none;
+}
+.rec.alt::after { background: linear-gradient(90deg, rgba(130, 170, 215, 0.25), rgba(130, 170, 215, 0.55)); }
 .rec:hover { border-color: var(--ivory-3); background: linear-gradient(100deg, #1C2436 0%, #121825 100%); }
 .rec.lead { border-color: rgba(45, 212, 168, 0.35); background: linear-gradient(100deg, rgba(45, 212, 168, 0.10) 0%, #141B28 45%, #10151F 100%); }
 /* #1 is a full card; #2–#5 are compact, which leaves #1 room for every reason.
@@ -1039,6 +1045,11 @@ textarea.field { height: auto; padding: 8px; resize: none; line-height: 1.45; wi
 .tree-move + .tree-move { padding-left: 7px; border-left: 1px solid var(--hair); }
 .tree-move b { color: var(--ivory); font-weight: 600; }
 .tree-move .mono { font-size: 10px; color: var(--ivory-2); }
+.tree-diagram {
+  padding: 6px 8px; border: 1px solid var(--hair); border-radius: var(--r);
+  background: linear-gradient(180deg, #0d121c 0%, #090d14 100%);
+}
+.tree-diagram svg { display: block; width: 100%; height: auto; }
 .tree-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.22fr); gap: 12px; }
 .tree-columns h3 { margin: 0 0 7px; font: 600 17px/1.1 var(--f-display); letter-spacing: 0.025em; text-transform: uppercase; }
 .tree-options { display: grid; gap: 6px; }
