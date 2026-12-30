@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.10.0
+# DRAFTBOOK v3.12.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
@@ -25,10 +25,13 @@ Screenshots are 1280×800 captures of the production build. The board shot uses 
 
 ![Architecture](docs_dev/ARCHITECTURE.svg)
 
-## What's new in v3.8.0–v3.10.0
+## What's new in v3.8.0–v3.12.0
 
-- **Native JetBrains Junie MCP Server (`.junie/mcp/mcp.json` → `scripts/draftbook-mcp.mjs`).** Zero-dependency JSON-RPC 2.0 stdio MCP server exposing 4 live Fearless coaching tools (`draftbook_recommend_next`, `draftbook_2ply_tree`, `draftbook_fearless_cliff`, `draftbook_grid_proof`) directly inside WebStorm / JetBrains Junie (`313/313` Vitest PASS).
-- **Hard vs Soft Fearless `G1→G5` Trajectory SVG & Graphic Branch Comparison.** Dual-curve `H 42→8` vs `S 42→21` Tier-1 depletion sparkline in `Tier-1 Cliff` and stacked AD/AP/True damage bars + bipolar Early/Mid/Late spike shifts + segmented Fearless fallout pips in `Compare branches` — all strictly zero-scroll (`scrollHeight === 800`) at `1280×800`.
+- **5-Tool Native JetBrains Junie MCP Server (`.junie/mcp/mcp.json` → `scripts/draftbook-mcp.mjs`).** Zero-dependency JSON-RPC 2.0 stdio MCP server exposing 5 live Fearless coaching tools (`draftbook_recommend_next`, `draftbook_2ply_tree`, `draftbook_fearless_cliff`, `draftbook_grid_proof`, and **`draftbook_edge_trajectory`**) directly inside WebStorm / JetBrains Junie (`314/314` Vitest PASS).
+- **Pick-by-Pick Draft Edge Trajectory & Turning Point (`v3.11.0–v3.12.0`).** Replays every locked pick sequentially through `draftEdgeTrajectory()` (normalized against neutral meta baseline on BP1) to render a compact broadcast-grade SVG momentum chart with hover tooltips and the exact **Draft Turning Point** (`TP RP2 Aurora -8.1`) in both **Branches & Plan** (strict `scrollHeight === 800`) and the **Printable 1-Page A4 Stage Sheet**.
+- **Hard vs Soft Fearless `G1→G5` Trajectory SVG & Graphic Branch Comparison (`v3.8.0–v3.9.0`).** Dual-curve `H 42→8` vs `S 42→21` Tier-1 depletion sparkline in `Tier-1 Cliff` and stacked AD/AP/True damage bars + bipolar Early/Mid/Late spike shifts + segmented Fearless fallout pips in `Compare branches` — all strictly zero-scroll (`scrollHeight === 800`) at `1280×800`.
+
+![DRAFTBOOK v3.12.0 Branches & Plan at exact 1280×800 showing Edge Swing trajectory and TP RP2 Aurora -8.1](docs_dev/screenshot-plan-v311.png)
 
 ## The problem
 
