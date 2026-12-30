@@ -228,3 +228,33 @@ export function forkCounterReply(series: Series, tree: CounterReplyTree, rank: n
   const label = `G${tree.start.n} 2-Ply ${champ(tree.lock.champ).short} R${rank}`;
   return saveLineBranch(series, forecast, label);
 }
+
+/**
+ * Format a compact, headset-ready stage call script for the selected 2-ply line:
+ * our candidate lock, the expected opponent reply, our counter-answer, and next-game Fearless pool impact.
+ */
+export function stageCallText(
+  tree: CounterReplyTree,
+  rank: number,
+  home: string,
+  away: string,
+): string {
+  const line = tree.lines.find((item) => item.rank === rank);
+  if (!line) return `[G${tree.start.n} · ${home}] Lock ${champ(tree.lock.champ).name} (${tree.lock.slot})`;
+  const pts = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toFixed(1)}`;
+  const moveText = (a: ForecastAction) => `${champ(a.champ).name}${a.role ? ` (${a.role})` : ''}`;
+  const replies = line.replies.map(moveText).join(' + ');
+  const answer = line.answer ? `counter ${moveText(line.answer)}` : (line.outcome === 'final' ? 'closes draft' : 'hold');
+  const nextCost = line.poolCost[0];
+  const pinchTarget = nextCost?.away.lost[0];
+  const costLine = nextCost
+    ? `Fearless G${nextCost.nextGame}: ${home} -${nextCost.home.lost.length} core · ${away} -${nextCost.away.lost.length} core${
+        pinchTarget ? ` · Pinch target: ${champ(pinchTarget.champ).name} (${pinchTarget.role})` : ''
+      }`
+    : (tree.mode === 'standard' ? 'Standard draft (no Fearless locks)' : `Final game G${tree.start.n}`);
+  return [
+    `[G${tree.start.n} ${tree.lock.slot} · ${home}] Lock ${moveText(tree.lock)} (edge ${pts(tree.beforeReplyEdge)})`,
+    `If ${away} replies ${replies} -> ${answer} (after answer ${pts(line.afterAnswerEdge)}, swing ${pts(line.netSwing)} pts)`,
+    costLine,
+  ].join('\n');
+}

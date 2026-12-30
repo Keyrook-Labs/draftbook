@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.3.0
+# DRAFTBOOK v3.4.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
@@ -38,6 +38,10 @@ player's comfort pool has shrunk, and the useful questions change:
 - What does this pick cost us in Game 4?
 
 DRAFTBOOK answers those questions live during the draft.
+
+## New in v3.4.0 · LoL Wave 15
+
+- **1-Click Copy Stage Call & Next-Game Pinch Target Chip inside 2-Ply Tree.** Press `T` or click **2-Ply Tree**, inspect the ranked enemy double-pick reply, and read the **G4/G5 PINCH** chip highlighting the enemy comfort pick stripped by that line. Click **Copy Stage Call** for a compact 3-line headset-ready script (`Lock X -> If Away replies Y+Z -> counter W · Fearless G4 pinch target`) while keeping the main `1280×800` draft desk zero-scroll.
 
 ## New in v3.3.0 · LoL Wave 14
 

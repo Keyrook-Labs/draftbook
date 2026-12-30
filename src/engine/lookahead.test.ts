@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildPreset, demoMidSeries } from '../data/presets';
 import { act, activeGame, canAct, currentStep, fearlessLocks, fromJSON, gameBans, loadBranch, MAX_BRANCHES, saveBranch, setActive, swapSides, teamOnSide, toJSON } from './draft';
-import { counterReplyLookahead, counterReplyTree, forkCounterReply } from './lookahead';
+import { counterReplyLookahead, counterReplyTree, forkCounterReply, stageCallText } from './lookahead';
 import { autoFill, evaluate, recommend, recommendNextSlot } from './macro';
 import type { Series } from './types';
 
@@ -312,5 +312,17 @@ describe('interactive counter-reply tree', () => {
     }).sort((a, b) => a - b);
     const p95 = times[Math.ceil(times.length * 0.95) - 1];
     expect(p95).toBeLessThan(5);
+  });
+
+  it('formats a compact 3-line headset stage call with reply, counter-answer, and next-game Fearless impact', () => {
+    const series = apex();
+    const candidate = top(series)[0];
+    const tree = counterReplyTree(series, candidate)!;
+    const call = stageCallText(tree, 1, series.home.tag, series.away.tag);
+    const lines = call.split('\n');
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toContain(`[G${tree.start.n} ${tree.lock.slot} · ${series.home.tag}] Lock `);
+    expect(lines[1]).toContain(`If ${series.away.tag} replies `);
+    expect(lines[2]).toContain('Fearless G4:');
   });
 });

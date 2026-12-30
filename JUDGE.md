@@ -1,10 +1,10 @@
-# DRAFTBOOK v3.3.0 · 30-Second Judge Fast-Path
+# DRAFTBOOK v3.4.0 · 30-Second Judge Fast-Path
 
 **Live Demo (0 login, 100% synthetic, offline-ready):** <https://keyrook-labs.github.io/draftbook/>
 
 | # | Open / Click | What to Look For |
 | --- | --- | --- |
-| 1 | Open the [default desk](https://keyrook-labs.github.io/draftbook/) at **C9 vs Apex, G3 BP1**. Press `T` or click **2-Ply Tree**. | Inspect two ranked enemy double-pick replies, their roles and edge swing. Select either line to see our BP2 answer and the G4/G5 Fearless pool-cost projection. |
+| 1 | Open the [default desk](https://keyrook-labs.github.io/draftbook/) at **C9 vs Apex, G3 BP1**. Press `T` or click **2-Ply Tree**. | Inspect two ranked enemy double-pick replies, their roles, edge swing, and next-game **G4 PINCH** comfort-pool target. Click **Copy Stage Call** for a 3-line headset script. |
 | 2 | Choose **#2**, then **Fork 2-Ply Line → Branches**. Return to Draft Coach, open the same tree, and fork **#1**. | Two named branches open in **Compare**. Check **G4 COST**, pool entropy (**ΔH**), draft edge, and Fearless fallout at the same draft step. The live board is still at BP1. |
 | 3 | Open [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid), start the clock, then press `1`. | Locks #1 into BP4, resets the 30s stage clock, and updates Pool Watch, damage split, spike curve and objective radar. `Z` undoes the pick. |
 | 4 | Open `BRANCHES & PLAN`, click **TIER-1 CLIFF** → **Sim to G5** | **Series-Wide Hard vs Soft Fearless Matrix**: plays out Games 3→5 through the real legality engine (`20 → 30 → 40 → 50` locks) and flags which role pools run dry first (`CLIFF G4` / `CLIFF G5`). Click **Undo Sim** (or `Z`) to revert in one step. |

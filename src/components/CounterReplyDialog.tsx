@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowRight, GitBranch, X } from 'lucide-react';
+import { ArrowRight, Check, Copy, GitBranch, X } from 'lucide-react';
 import { champ } from '../data/champions';
-import type { CounterReplyTree, ForecastAction } from '../engine/lookahead';
+import { stageCallText, type CounterReplyTree, type ForecastAction } from '../engine/lookahead';
 import type { TeamCost } from '../engine/poolCost';
 import { Emblem } from './Glyphs';
 
@@ -44,8 +44,17 @@ interface Props {
 export function CounterReplyDialog({ tree, home, away, branchesFull, onClose, onFork }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [rank, setRank] = useState(1);
+  const [copiedCall, setCopiedCall] = useState(false);
   const line = tree.lines.find((x) => x.rank === rank);
   const game = tree.start.n;
+  const nextAwayPinch = line?.poolCost[0]?.away.lost[0] ?? null;
+
+  const copyStageCall = () => {
+    const text = stageCallText(tree, rank, home, away);
+    navigator.clipboard?.writeText(text).catch(() => {});
+    setCopiedCall(true);
+    window.setTimeout(() => setCopiedCall(false), 1800);
+  };
   useEffect(() => {
     const el = dialog.current!;
     const previous = document.activeElement;
@@ -147,6 +156,12 @@ export function CounterReplyDialog({ tree, home, away, branchesFull, onClose, on
                             <b>G{cost.nextGame}</b> <PoolImpact team={cost.home} tag={home} /> <PoolImpact team={cost.away} tag={away} />
                           </div>
                         ))}
+                        {nextAwayPinch && (
+                          <p className="tree-pinch-chip">
+                            <span className="mono c-gold">G{line.poolCost[0].nextGame} PINCH</span>{' '}
+                            {away} loses <b>{champ(nextAwayPinch.champ).name}</b> ({nextAwayPinch.role}) from comfort pool
+                          </p>
+                        )}
                         <p>Added Signature / Comfort locks and entropy from this line. Later games use recorded picks.</p>
                       </>
                     ) : <p>{tree.mode === 'standard' ? 'Standard draft carries no locks.' : `G${game} is the last game. No pool cost carries forward.`}</p>}
@@ -156,9 +171,14 @@ export function CounterReplyDialog({ tree, home, away, branchesFull, onClose, on
             </div>
             <footer className="tree-footer">
               <span className="muted">{branchesFull ? 'Branches are full. Delete a snapshot to free a slot.' : 'Edge is from our side. The selected line saves as a branch.'}</span>
-              <button type="button" className="tbtn primary" disabled={branchesFull} onClick={() => onFork(rank)}>
-                <GitBranch size={14} /> Fork 2-Ply Line → Branches
-              </button>
+              <span className="tree-footer-actions">
+                <button type="button" className="tbtn primary" disabled={branchesFull} onClick={() => onFork(rank)}>
+                  <GitBranch size={14} /> Fork 2-Ply Line → Branches
+                </button>
+                <button type="button" className="tbtn" id="copy-stage-call" onClick={copyStageCall}>
+                  {copiedCall ? <><Check size={14} /> Copied Call</> : <><Copy size={14} /> Copy Stage Call</>}
+                </button>
+              </span>
             </footer>
           </>
         ) : (
