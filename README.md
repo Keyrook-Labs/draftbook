@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.7.0
+# DRAFTBOOK v3.10.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
@@ -9,7 +9,7 @@ Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Sco
 
 ![Branches & Plan comparing two what-if drafts side by side: Trade-off B wins now, A keeps more for G4; draft edge −4.5 against −3.3 (+1.2) paired with G4 Pool Cost (C9 −7 APX −5 vs C9 −6 APX −3) and Role-Pool Entropy ΔH (C9 0, APX +6), plus the Game 4 Fearless fallout](docs_dev/screenshot-branches.png)
 
-![Tier-1 meta cliff matrix: Hard Fearless beside Soft Fearless for Cloud9 and Apex Legion, counting the Tier-1 champions still unlocked per role from Game 1 to Game 5, with Support flagged CLIFF G4 and Bot CLIFF G5 under Hard Fearless, and a Sim to G5 button in the header](docs_dev/screenshot-cliff.png)
+![Tier-1 meta cliff matrix: Hard Fearless beside Soft Fearless for Cloud9 and Apex Legion, with the inline Hard vs Soft G1→G5 Tier-1 Supply Trajectory SVG sparkline (H 42→8 vs S 42→21) at exact 1280×800 zero-scroll](docs_dev/screenshot-cliff-v39.png)
 
 | Silver Scrapes · Game 5 with 40 champions locked | Soft → Hard refused |
 |---|---|
@@ -24,6 +24,11 @@ Screenshots are 1280×800 captures of the production build. The board shot uses 
 ![Import Match Log tab: two one-click samples, the GRID-style Bo5 JSON loaded, and the parsed preview for Tidewater Esports badged DATA-DRIVEN · 5 games parsed, tiers by pick order](docs_dev/screenshot-import.png)
 
 ![Architecture](docs_dev/ARCHITECTURE.svg)
+
+## What's new in v3.8.0–v3.10.0
+
+- **Native JetBrains Junie MCP Server (`.junie/mcp/mcp.json` → `scripts/draftbook-mcp.mjs`).** Zero-dependency JSON-RPC 2.0 stdio MCP server exposing 4 live Fearless coaching tools (`draftbook_recommend_next`, `draftbook_2ply_tree`, `draftbook_fearless_cliff`, `draftbook_grid_proof`) directly inside WebStorm / JetBrains Junie (`313/313` Vitest PASS).
+- **Hard vs Soft Fearless `G1→G5` Trajectory SVG & Graphic Branch Comparison.** Dual-curve `H 42→8` vs `S 42→21` Tier-1 depletion sparkline in `Tier-1 Cliff` and stacked AD/AP/True damage bars + bipolar Early/Mid/Late spike shifts + segmented Fearless fallout pips in `Compare branches` — all strictly zero-scroll (`scrollHeight === 800`) at `1280×800`.
 
 ## The problem
 

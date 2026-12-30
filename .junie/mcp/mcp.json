@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "draftbook": {
+      "command": "node",
+      "args": ["scripts/draftbook-mcp.mjs"]
+    }
+  }
+}

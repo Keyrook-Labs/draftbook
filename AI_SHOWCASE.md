@@ -11,7 +11,7 @@ The work was a series of small AI-assisted changes reviewed through shared WebSt
 | JetBrains Tool | Committed Evidence in Repo | Role in DRAFTBOOK |
 | --- | --- | --- |
 | **WebStorm / IntelliJ IDEA** | [`.idea/runConfigurations/`](.idea/runConfigurations/) (`Dev_Server`, `Run_Tests`, `Build_Pages`) + [`.idea/inspectionProfiles/Project_Default.xml`](.idea/inspectionProfiles/Project_Default.xml) | Strict TypeScript type checking, unused-symbol inspections, Vitest gutter runners, and one-click GitHub Pages verification. |
-| **Junie (AI Coding Agent)** | [`.junie/guidelines.md`](.junie/guidelines.md) + [`AGENTS.md`](AGENTS.md) | Enforced pure deterministic draft/lookahead math (`<5ms p95`), strict `1280×800` zero-scroll layout, and 8 GRID license isolation guards. |
+| **Junie (AI Coding Agent) & MCP Server** | [`.junie/guidelines.md`](.junie/guidelines.md) + [`.junie/mcp/mcp.json`](.junie/mcp/mcp.json) + [`scripts/draftbook-mcp.mjs`](scripts/draftbook-mcp.mjs) | Enforced pure deterministic draft/lookahead math (`<5ms p95`), strict `1280×800` zero-scroll layout, 8 GRID license guards, and exposes 4 live Fearless coaching MCP tools directly to JetBrains Junie. |
 | **JetBrains Air** | [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md) | Parallelized pure engine/lookahead streams against desk UI & A4 Stage Sheet streams, merging only behind `310/310` Vitest specs and `1280×800` Chrome verification. |
 
 ```mermaid
