@@ -2,14 +2,20 @@
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
-**Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs.**
+**Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs (`314/314` Vitest PASS · `5-Tool` JetBrains Junie MCP).**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
-![Mid-draft desk at 1280×800: Game 3 at BP4 (?demo=mid) with zero vertical scroll and visible Riot notice. Each Draft Coach card pairs Today's immediate edge with its intertemporal G4 Pool-Cost Delta and Shannon Pool Entropy (Renekton NOW +30 · G4 −6 · G4 COST: −1 C9 TOP · DENIES APX TOP · H 23→18), alongside the Counter-draft strip, damage split, game-state spike curve, Season 2026 objective radar and comp cohesion](docs_dev/screenshot-board.png)
+## Visual Showcase
 
-![Branches & Plan comparing two what-if drafts side by side: Trade-off B wins now, A keeps more for G4; draft edge −4.5 against −3.3 (+1.2) paired with G4 Pool Cost (C9 −7 APX −5 vs C9 −6 APX −3) and Role-Pool Entropy ΔH (C9 0, APX +6), plus the Game 4 Fearless fallout](docs_dev/screenshot-branches.png)
+| Hard Fearless Bo5 Desk (`1280×800` Zero-Scroll) | Pick-by-Pick Edge Swing Trajectory (`TP RP2 Aurora -8.1`) |
+| :---: | :---: |
+| ![Mid-draft desk at 1280×800 with G4 Pool-Cost Delta, Shannon Pool Entropy and Season 2026 radar](docs_dev/screenshot-board.png) | ![Branches & Plan at exact 1280x800 with Pick-by-Pick Edge Swing Trajectory SVG and Turning Point](docs_dev/screenshot-plan-v311.png) |
+| Pairs Today's Edge with G4 Pool-Cost Delta & Shannon Pool Entropy (`H`), Counter-Draft strip, and Season 2026 objective radar. | Replays every pick through `draftEdgeTrajectory()`, pinpointing the exact Draft Turning Point (`TP`) with hover tooltips. |
 
-![Tier-1 meta cliff matrix: Hard Fearless beside Soft Fearless for Cloud9 and Apex Legion, with the inline Hard vs Soft G1→G5 Tier-1 Supply Trajectory SVG sparkline (H 42→8 vs S 42→21) at exact 1280×800 zero-scroll](docs_dev/screenshot-cliff-v39.png)
+| 2-Ply Counter-Reply Tree + G4/G5 Pool Depth | Hard vs Soft Fearless Tier-1 Cliff Trajectory |
+| :---: | :---: |
+| ![DRAFTBOOK 2-Ply Counter-Reply SVG branching diagram with G4/G5 comfort depth bars](docs_dev/screenshot-2ply-diagram-v37.png) | ![Tier-1 meta cliff matrix with Hard vs Soft G1-G5 Supply Trajectory SVG sparkline](docs_dev/screenshot-cliff-v39.png) |
+| Interactive SVG branching diagram (`Our Lock → Top-2 Replies → Counter-Answer`, `0.74 ms p95`) with 1-click Fork to Branches. | Dual-curve supply depletion chart (`Hard 42→8` vs `Soft 42→21`) + printable 1-page A4 Coach Stage Sheet (`#/sheet`). |
 
 | Silver Scrapes · Game 5 with 40 champions locked | Soft → Hard refused |
 |---|---|
