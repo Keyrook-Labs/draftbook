@@ -70,8 +70,8 @@ export function SideColumn({ series, side, pools, preview, banGhost, swapSel, on
       )}
 
       <div>
-        <div className="label" style={{ marginBottom: 5 }}>
-          Bans
+        <div className="ban-head">
+          Bans <span>{bans.length}/{BAN_STEPS[side].length}</span>
         </div>
         <div className="bans">
           {BAN_STEPS[side].map((si, k) => {
@@ -104,7 +104,8 @@ export function SideColumn({ series, side, pools, preview, banGhost, swapSel, on
           const arch = c ? archetypeOf(c) : null;
           const read = id && !isGhost ? flex.get(id) : null;
           const open = read?.ambiguous ? read.possibleRoles.join('/') : null;
-          const cls = ['slot', id && !isGhost ? 'filled' : '', arch ? `arch-${arch}` : '', isGhost ? 'target' : '', swapSel === role ? 'swapsel' : '', dragOver === role ? 'dragover' : '']
+          const incoming = isGhost && !movesFrom;
+          const cls = ['slot', id && !isGhost ? 'filled' : '', arch ? `arch-${arch}` : '', incoming ? 'target' : movesFrom ? 'relocating' : '', swapSel === role ? 'swapsel' : '', dragOver === role ? 'dragover' : '']
             .filter(Boolean)
             .join(' ');
           return (
@@ -162,7 +163,7 @@ export function SideColumn({ series, side, pools, preview, banGhost, swapSel, on
                 </div>
               </div>
               <div className="meta">
-                <span className="step">{id && !isGhost ? stepLabelOf(g, id) : ''}</span>
+                <span className="step">{incoming ? step?.label : c ? stepLabelOf(g, c.id) : ''}</span>
                 <button
                   className="swapbtn"
                   title={swapSel ? `Swap with ${swapSel}` : `Flex-swap ${role}`}
