@@ -682,6 +682,44 @@ function validRoleMap(m: unknown): m is RoleMap {
   );
 }
 
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+const arrayOf = (v: unknown, ok: (x: unknown) => boolean): boolean => Array.isArray(v) && v.every(ok);
+const TIERS: readonly string[] = ['Signature', 'Comfort', 'Pocket'];
+const MACRO_KEYS = ['grubsPrio', 'firstDrakePrio', 'laneSwap', 'jgPathTop', 'heraldToTower'] as const;
+
+/**
+ * Every field the desk reads from a team profile. An imported file is persisted
+ * and re-read on every boot, so a profile the UI cannot render must be refused
+ * here, or one bad import blanks the desk on every reload.
+ */
+function validProfile(p: unknown): boolean {
+  type Rec = Record<string, unknown>;
+  const rec = (v: unknown): Rec | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Rec) : null);
+  const poolEntry = (v: unknown) => {
+    const e = rec(v);
+    return !!e && isChampion(e.champ) && TIERS.includes(e.tier as string) && isNum(e.games) && isNum(e.winRate);
+  };
+  const player = (v: unknown) => {
+    const pl = rec(v);
+    return !!pl && (ROLES as readonly unknown[]).includes(pl.role) && typeof pl.handle === 'string' && arrayOf(pl.pool, poolEntry);
+  };
+  const ban = (v: unknown) => {
+    const b = rec(v);
+    return !!b && isChampion(b.champ) && isNum(b.rate);
+  };
+  const t = rec(p);
+  const bans = rec(t?.bans);
+  const m = rec(t?.macro);
+  const src = t?.source === undefined ? undefined : rec(t.source);
+  return (
+    !!t && typeof t.name === 'string' && typeof t.tag === 'string' && arrayOf(t.roster, player) &&
+    !!bans && arrayOf(bans.blue, ban) && arrayOf(bans.red, ban) &&
+    !!m && MACRO_KEYS.every((k) => isNum(m[k])) && arrayOf(m.notes, (n) => typeof n === 'string') &&
+    (m.missing === undefined || arrayOf(m.missing, (k) => (MACRO_KEYS as readonly unknown[]).includes(k))) &&
+    (src === undefined || (!!src && (src.kind === 'pro-csv' || src.kind === 'grid-json') && isNum(src.games) && typeof src.label === 'string'))
+  );
+}
+
 /**
  * Parse and fully validate a series. Every game is replayed through the rules
  * engine so an imported file can never smuggle an illegal Fearless state.
@@ -700,6 +738,8 @@ export function fromJSON(text: string): Series {
   assert(['hard', 'soft', 'standard'].includes(s.mode), 'bad mode');
   assert(Array.isArray(s.games) && s.games.length === s.format, 'games must match format');
   assert(s.home?.key === 'home' && s.away?.key === 'away', 'team profiles missing');
+  assert(validProfile(s.home) && validProfile(s.away), 'team profile is incomplete (name, tag, roster, bans or macro)');
+  assert([s.id, s.title, s.subtitle, s.notes].every((v) => typeof v === 'string'), 'series id, title, subtitle and notes must be text');
   assert(Number.isInteger(s.active) && s.active >= 0 && s.active < s.games.length, 'bad active game');
   assert(Array.isArray(s.branches) && s.branches.length <= MAX_BRANCHES, 'bad branches');
 
@@ -718,10 +758,13 @@ export function fromJSON(text: string): Series {
       const assigned = Object.values(g.roles[side]).sort();
       assert(JSON.stringify(assigned) === JSON.stringify([...picks[side]].sort()), `game ${i + 1} ${side} roles mismatch`);
     }
+    const winner = g.winner === 'home' || g.winner === 'away' ? g.winner : null;
+    // Same rule as setWinner and share links: a result needs all 20 actions.
+    assert(!winner || isComplete(rebuilt.games[i]), `game ${i + 1} has a result on an unfinished draft`);
     rebuilt = withGame(rebuilt, i, (x) => ({
       ...x,
       roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
-      winner: g.winner === 'home' || g.winner === 'away' ? g.winner : null,
+      winner,
       ...rolesBeforeField(fittingRolesBefore(g.actions, g.rolesBefore)),
     }));
   });

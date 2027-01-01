@@ -467,6 +467,34 @@ describe('series branching, format and JSON round-trip', () => {
     badRoles.games[0].roles.blue.TOP = 'ahri';
     expect(() => fromJSON(JSON.stringify(badRoles))).toThrow(/roles/);
   });
+
+  it('refuses an import whose team profile the desk cannot render (no boot crash loop)', () => {
+    const good = JSON.parse(toJSON(buildPreset('c9-vs-apx-bo5')));
+    const broken: ((raw: any) => void)[] = [
+      (raw) => { raw.away = { key: 'away', name: 'X', tag: 'X' }; },
+      (raw) => { raw.home.roster = null; },
+      (raw) => { raw.away.roster[0].pool = [{ champ: 'notachamp', tier: 'Signature', games: 1, winRate: 50 }]; },
+      (raw) => { raw.away.roster[0].pool[0].tier = 'Main'; },
+      (raw) => { raw.home.bans = { blue: [] }; },
+      (raw) => { raw.away.macro.notes = 'text'; },
+      (raw) => { delete raw.away.macro.grubsPrio; },
+      (raw) => { raw.notes = null; },
+    ];
+    for (const edit of broken) {
+      const raw = JSON.parse(JSON.stringify(good));
+      edit(raw);
+      expect(() => fromJSON(JSON.stringify(raw))).toThrow(DraftError);
+    }
+    for (const p of PRESETS) expect(() => fromJSON(toJSON(p.build()))).not.toThrow();
+    expect(() => fromJSON(toJSON(demoMidSeries()))).not.toThrow();
+  });
+
+  it('refuses an imported result on an unfinished draft, like setWinner and share links do', () => {
+    const raw = JSON.parse(toJSON(buildPreset('c9-vs-apx-bo5')));
+    const open = raw.games.findIndex((g: { actions: string[] }) => g.actions.length < 20);
+    raw.games[open].winner = 'home';
+    expect(() => fromJSON(JSON.stringify(raw))).toThrow(/result on an unfinished draft/);
+  });
 });
 
 // ── 7. Autopilot (Step / Play out) and ?demo=mid ───────────────────────────
@@ -2588,10 +2616,12 @@ describe('switching Bo5 → Bo3', () => {
     expect(refusal(oneBan).lines).toEqual(['G4 has 1 ban']);
     const onePick = playGame(apex, 4, ['leesin', 'maokai', 'jarvan', 'viktor', 'poppy', 'syndra', 'gragas']);
     expect(refusal(onePick).lines).toEqual(['G5 has 6 bans, 1 pick']);
-    // Only an imported file can hold a result on an empty game.
+    // Import refuses a result on an empty game; setFormat still guards a hand-built one.
     const raw = JSON.parse(toJSON(apex));
     raw.games[4].winner = 'home';
-    expect(refusal(fromJSON(JSON.stringify(raw))).lines).toEqual(['G5 has C9 win']);
+    expect(() => fromJSON(JSON.stringify(raw))).toThrow(/result on an unfinished draft/);
+    const resultOnly = { ...apex, games: apex.games.map((g, i) => (i === 4 ? { ...g, winner: 'home' as const } : g)) };
+    expect(refusal(resultOnly).lines).toEqual(['G5 has C9 win']);
   });
 
   it('switches cleanly while G4 and G5 are still empty, keeping G1–G3 and clamping the open game', () => {

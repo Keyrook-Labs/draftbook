@@ -339,16 +339,22 @@ export function draftEdgeTrajectory(series: Series, gi = series.active): DraftTr
   const points: DraftTrajectoryPoint[] = [];
 
   const BASELINE = 60;
+  // Seat each pick where the coach has it on the board (flex swaps included), so the
+  // last point equals the desk's Draft Edge. Auto-seating is only a fallback.
+  const seat = (map: RoleMap, side: Side, champId: string): RoleMap => {
+    const role = roleOf(g.roles[side], champId);
+    return role && !map[role] ? { ...map, [role]: champId } : placePick(map, champId);
+  };
   for (let idx = 0; idx < g.actions.length; idx++) {
     const step = DRAFT_SEQUENCE[idx];
     const champId = g.actions[idx];
     if (!step || !champId || step.kind !== 'pick') continue;
     if (step.side === 'blue') {
       bluePicks.push(champId);
-      blueRoles = placePick(blueRoles, champId);
+      blueRoles = seat(blueRoles, 'blue', champId);
     } else {
       redPicks.push(champId);
-      redRoles = placePick(redRoles, champId);
+      redRoles = seat(redRoles, 'red', champId);
     }
     const bEval = evaluateSide(bluePicks, blueRoles, 'blue', blueTeam);
     const rEval = evaluateSide(redPicks, redRoles, 'red', redTeam);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { demoMidSeries } from '../data/presets';
-import { draftEdgeTrajectory, evaluate } from './macro';
+import { swapRoles } from './draft';
+import { autoFill, draftEdgeTrajectory, evaluate } from './macro';
 
 describe('draftEdgeTrajectory', () => {
   it('replays picks sequentially, avoids a spurious BP1 cliff, matches evaluate().edge, and identifies the true turning point', () => {
@@ -14,5 +15,14 @@ describe('draftEdgeTrajectory', () => {
     const paired = traj.points.slice(1);
     const maxAbsDelta = Math.max(...paired.map((p) => Math.abs(p.delta)));
     expect(Math.abs(traj.turningPoint!.delta)).toBe(maxAbsDelta);
+  });
+
+  it('final edge follows the coach flex swaps on the board, matching the desk Draft Edge', () => {
+    const done = autoFill(demoMidSeries());
+    const before = draftEdgeTrajectory(done).finalEdge;
+    expect(before).toBe(evaluate(done).edge);
+    const swapped = swapRoles(done, 'blue', 'TOP', 'MID');
+    expect(evaluate(swapped).edge).not.toBe(before);
+    expect(draftEdgeTrajectory(swapped).finalEdge).toBe(evaluate(swapped).edge);
   });
 });

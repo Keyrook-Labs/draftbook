@@ -712,16 +712,20 @@ function draftEdgeTrajectory(series, gi = series.active) {
   let prevEdge = 0;
   const points = [];
   const BASELINE = 60;
+  const seat = (map, side, champId) => {
+    const role = roleOf(g.roles[side], champId);
+    return role && !map[role] ? { ...map, [role]: champId } : placePick(map, champId);
+  };
   for (let idx = 0; idx < g.actions.length; idx++) {
     const step = DRAFT_SEQUENCE[idx];
     const champId = g.actions[idx];
     if (!step || !champId || step.kind !== "pick") continue;
     if (step.side === "blue") {
       bluePicks.push(champId);
-      blueRoles = placePick(blueRoles, champId);
+      blueRoles = seat(blueRoles, "blue", champId);
     } else {
       redPicks.push(champId);
-      redRoles = placePick(redRoles, champId);
+      redRoles = seat(redRoles, "red", champId);
     }
     const bEval = evaluateSide(bluePicks, blueRoles, "blue", blueTeam);
     const rEval = evaluateSide(redPicks, redRoles, "red", redTeam);
@@ -1378,6 +1382,12 @@ var TOOLS = [
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
   }
 ];
+var normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+function resolveChampion(input) {
+  const key = normalize(input);
+  if (!key) return null;
+  return CHAMPIONS.find((c) => c.id === key || normalize(c.name) === key)?.id ?? null;
+}
 function executeTool(name, args = {}) {
   const series = demoMidSeries();
   if (name === "draftbook_recommend_next") {
@@ -1400,10 +1410,18 @@ function executeTool(name, args = {}) {
     };
   }
   if (name === "draftbook_2ply_tree") {
-    const recs = recommend(series, 3);
-    const targetId = typeof args.champion === "string" && args.champion.trim() ? args.champion.trim().toLowerCase() : recs[0]?.champ;
-    if (!targetId) throw new Error("No legal candidate available for active slot.");
+    const game = series.games[series.active];
+    const step = currentStep(game);
+    if (!step || step.kind !== "pick" || teamOnSide(game, step.side) !== "home") {
+      throw new Error(`2-ply tree needs a ${series.home.tag} pick slot; active G${game.n} slot is ${step?.label ?? "complete"}.`);
+    }
+    const asked = typeof args.champion === "string" && args.champion.trim() ? args.champion : null;
+    const targetId = asked === null ? recommend(series, 1)[0]?.champ : resolveChampion(asked);
+    if (!targetId) throw new Error(asked === null ? `No legal candidate available for ${step.label}.` : `Unknown champion "${asked}".`);
+    const check = canAct(series, targetId);
+    if (!check.ok) throw new Error(`${check.reason} \u2014 cannot lock at G${game.n} ${step.label}.`);
     const tree = counterReplyTree(series, targetId);
+    if (!tree) throw new Error(`No 2-ply tree for ${champ(targetId).name} at ${step.label}.`);
     return tree;
   }
   if (name === "draftbook_fearless_cliff") {
@@ -1438,9 +1456,14 @@ function executeTool(name, args = {}) {
   }
   throw new Error(`Unknown MCP tool: ${name}`);
 }
+var isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
+var PARSE_ERROR = { jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } };
 function handleMcpRequest(msg) {
-  const { method, id = null, params = {} } = msg;
-  if (method === "notifications/initialized") return null;
+  if (!isRecord(msg)) return { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid Request" } };
+  const method = typeof msg.method === "string" ? msg.method : void 0;
+  const id = typeof msg.id === "string" || typeof msg.id === "number" ? msg.id : null;
+  const params = isRecord(msg.params) ? msg.params : {};
+  if (method?.startsWith("notifications/")) return null;
   if (method === "initialize") {
     return {
       jsonrpc: "2.0",
@@ -1452,7 +1475,7 @@ function handleMcpRequest(msg) {
   if (method === "tools/list") return { jsonrpc: "2.0", id, result: { tools: TOOLS } };
   if (method === "tools/call") {
     const toolName = String(params.name ?? "");
-    const toolArgs = params.arguments && typeof params.arguments === "object" ? params.arguments : {};
+    const toolArgs = isRecord(params.arguments) ? params.arguments : {};
     try {
       const data = executeTool(toolName, toolArgs);
       return {
@@ -1478,22 +1501,29 @@ function startStdioServer() {
   rl.on("line", (line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.toLowerCase().startsWith("content-length:")) return;
+    let msg;
     try {
-      const resp = handleMcpRequest(JSON.parse(trimmed));
-      if (resp) process.stdout.write(`${JSON.stringify(resp)}
-`);
+      msg = JSON.parse(trimmed);
     } catch {
+      process.stdout.write(`${JSON.stringify(PARSE_ERROR)}
+`);
+      return;
     }
+    const resp = handleMcpRequest(msg);
+    if (resp) process.stdout.write(`${JSON.stringify(resp)}
+`);
   });
 }
 if (typeof process !== "undefined" && process.argv[1]?.endsWith("draftbook-mcp.mjs")) {
   startStdioServer();
 }
 export {
+  PARSE_ERROR,
   PROTOCOL_VERSION,
   SERVER_INFO,
   TOOLS,
   executeTool,
   handleMcpRequest,
+  resolveChampion,
   startStdioServer
 };

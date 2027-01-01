@@ -6,10 +6,10 @@
  */
 import * as readline from 'node:readline';
 import { BACKTEST_PROOF } from '../data/backtestProof';
-import { champ } from '../data/champions';
+import { CHAMPIONS, champ } from '../data/champions';
 import { demoMidSeries } from '../data/presets';
 import { forecastCliff } from '../engine/cliff';
-import { currentStep } from '../engine/draft';
+import { canAct, currentStep, teamOnSide } from '../engine/draft';
 import { counterReplyTree } from '../engine/lookahead';
 import { draftEdgeTrajectory, evaluate, recommend } from '../engine/macro';
 
@@ -56,6 +56,15 @@ export const TOOLS = [
   },
 ];
 
+const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+
+/** Champion id from an id or display name ("leesin", "Lee Sin", "K'Sante"), or null. */
+export function resolveChampion(input: string): string | null {
+  const key = normalize(input);
+  if (!key) return null;
+  return CHAMPIONS.find((c) => c.id === key || normalize(c.name) === key)?.id ?? null;
+}
+
 export function executeTool(name: string, args: Record<string, unknown> = {}): unknown {
   const series = demoMidSeries();
   if (name === 'draftbook_recommend_next') {
@@ -79,10 +88,18 @@ export function executeTool(name: string, args: Record<string, unknown> = {}): u
   }
 
   if (name === 'draftbook_2ply_tree') {
-    const recs = recommend(series, 3);
-    const targetId = typeof args.champion === 'string' && args.champion.trim() ? args.champion.trim().toLowerCase() : recs[0]?.champ;
-    if (!targetId) throw new Error('No legal candidate available for active slot.');
+    const game = series.games[series.active];
+    const step = currentStep(game);
+    if (!step || step.kind !== 'pick' || teamOnSide(game, step.side) !== 'home') {
+      throw new Error(`2-ply tree needs a ${series.home.tag} pick slot; active G${game.n} slot is ${step?.label ?? 'complete'}.`);
+    }
+    const asked = typeof args.champion === 'string' && args.champion.trim() ? args.champion : null;
+    const targetId = asked === null ? recommend(series, 1)[0]?.champ : resolveChampion(asked);
+    if (!targetId) throw new Error(asked === null ? `No legal candidate available for ${step.label}.` : `Unknown champion "${asked}".`);
+    const check = canAct(series, targetId);
+    if (!check.ok) throw new Error(`${check.reason} — cannot lock at G${game.n} ${step.label}.`);
     const tree = counterReplyTree(series, targetId);
+    if (!tree) throw new Error(`No 2-ply tree for ${champ(targetId).name} at ${step.label}.`);
     return tree;
   }
 
@@ -131,9 +148,18 @@ export interface JsonRpcRequest {
   params?: Record<string, unknown>;
 }
 
-export function handleMcpRequest(msg: JsonRpcRequest): Record<string, unknown> | null {
-  const { method, id = null, params = {} } = msg;
-  if (method === 'notifications/initialized') return null;
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+export const PARSE_ERROR = { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } } as const;
+
+export function handleMcpRequest(msg: unknown): Record<string, unknown> | null {
+  // A bare value or array is not a request; answer it instead of throwing, so no client waits forever.
+  if (!isRecord(msg)) return { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'Invalid Request' } };
+  const method = typeof msg.method === 'string' ? msg.method : undefined;
+  const id = typeof msg.id === 'string' || typeof msg.id === 'number' ? msg.id : null;
+  // `params: null` (or an array) is sent by some clients; treat it as no params.
+  const params = isRecord(msg.params) ? msg.params : {};
+  if (method?.startsWith('notifications/')) return null;
   if (method === 'initialize') {
     return {
       jsonrpc: '2.0',
@@ -145,7 +171,7 @@ export function handleMcpRequest(msg: JsonRpcRequest): Record<string, unknown> |
   if (method === 'tools/list') return { jsonrpc: '2.0', id, result: { tools: TOOLS } };
   if (method === 'tools/call') {
     const toolName = String(params.name ?? '');
-    const toolArgs = (params.arguments && typeof params.arguments === 'object' ? params.arguments : {}) as Record<string, unknown>;
+    const toolArgs = isRecord(params.arguments) ? params.arguments : {};
     try {
       const data = executeTool(toolName, toolArgs);
       return {
@@ -171,12 +197,15 @@ export function startStdioServer(): void {
   rl.on('line', (line) => {
     const trimmed = line.trim();
     if (!trimmed || trimmed.toLowerCase().startsWith('content-length:')) return;
+    let msg: unknown;
     try {
-      const resp = handleMcpRequest(JSON.parse(trimmed) as JsonRpcRequest);
-      if (resp) process.stdout.write(`${JSON.stringify(resp)}\n`);
+      msg = JSON.parse(trimmed);
     } catch {
-      // Ignore malformed trailing lines
+      process.stdout.write(`${JSON.stringify(PARSE_ERROR)}\n`);
+      return;
     }
+    const resp = handleMcpRequest(msg);
+    if (resp) process.stdout.write(`${JSON.stringify(resp)}\n`);
   });
 }
 
