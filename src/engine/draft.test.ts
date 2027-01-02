@@ -1941,7 +1941,7 @@ describe('Silver Scrapes preset: C9 vs Ironclad, Game 5 at 2–2', () => {
     (['blue', 'red'] as const).flatMap((side) => Object.entries(s.games[gi].roles[side]).filter(([role, id]) => !champ(id).roles.includes(role as (typeof ROLES)[number])));
 
   it('is in the preset selector, appended to the share-link table', () => {
-    expect(PRESETS.find((p) => p.id === ID)?.label).toBe('C9 vs Ironclad — Bo5 G5 Decider');
+    expect(PRESETS.find((p) => p.id === ID)?.label).toBe('C9 vs Ironclad — Bo5 G5');
     expect(SHARE_PRESETS.indexOf(ID)).toBe(3); // earlier v1 links keep their preset indexes
   });
 

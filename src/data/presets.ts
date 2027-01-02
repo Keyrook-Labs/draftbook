@@ -269,11 +269,11 @@ export interface Preset {
 }
 
 export const PRESETS: Preset[] = [
-  { id: 'c9-vs-apx-bo5', label: 'C9 Blue vs Apex Legion — Bo5 G3 live', build: apexSeries },
-  { id: 'c9-vs-vg5-bo3', label: 'C9 Red vs Vanguard Five — Bo3 G2 prep', build: vanguardSeries },
-  { id: 'sandbox-bo5', label: 'Clean Slate Bo5 Scrim Sandbox', build: sandboxSeries },
+  { id: 'c9-vs-apx-bo5', label: 'C9 Blue vs Apex — Bo5 G3', build: apexSeries },
+  { id: 'c9-vs-vg5-bo3', label: 'C9 Red vs Vanguard — Bo3 G2', build: vanguardSeries },
+  { id: 'sandbox-bo5', label: 'Clean Slate — Bo5 Sandbox', build: sandboxSeries },
   // Append only: share links store a preset by its position in SHARE_PRESETS.
-  { id: 'c9-vs-icl-bo5-g5', label: 'C9 vs Ironclad — Bo5 G5 Decider', build: silverScrapesSeries },
+  { id: 'c9-vs-icl-bo5-g5', label: 'C9 vs Ironclad — Bo5 G5', build: silverScrapesSeries },
 ];
 
 export function buildPreset(id: string): Series {
