@@ -11,9 +11,9 @@ import type { banSheet, compareLocks } from './coaching';
 import { executeTool, handleMcpRequest, PARSE_ERROR, resolveChampion, TOOLS } from './server';
 
 describe('DRAFTBOOK JetBrains Junie MCP Server', () => {
-  it('initializes and advertises all 8 Fearless coaching tools', () => {
+  it('initializes and advertises all 10 Fearless coaching tools', () => {
     const init = handleMcpRequest({ jsonrpc: '2.0', id: 1, method: 'initialize' }) as { result: { serverInfo: { name: string } } };
-    expect(init.result.serverInfo).toEqual({ name: 'draftbook-mcp', version: '3.13.0' });
+    expect(init.result.serverInfo).toEqual({ name: 'draftbook-mcp', version: '3.14.0' });
     const list = handleMcpRequest({ jsonrpc: '2.0', id: 2, method: 'tools/list' }) as { result: { tools: typeof TOOLS } };
     expect(list.result.tools.map((t) => t.name)).toEqual([
       'draftbook_recommend_next',
@@ -24,6 +24,8 @@ describe('DRAFTBOOK JetBrains Junie MCP Server', () => {
       'draftbook_ban_sheet',
       'draftbook_compare_branches',
       'draftbook_stage_brief',
+      'draftbook_simulate_sequence',
+      'draftbook_opponent_dossier',
     ]);
   });
 
@@ -198,9 +200,55 @@ describe('G3 BP4 coaching calls', () => {
     ['compare_branches', { champA: 1 }, /champA/],
     ['stage_brief', { maxChars: 499 }, /maxChars/], ['stage_brief', { maxChars: 2001 }, /maxChars/],
     ['stage_brief', { maxChars: '500' }, /integer/],
+    ['simulate_sequence', { actions: [] }, /actions/],
+    ['simulate_sequence', { actions: ['Not A Champ'] }, /Unknown champion/],
+    ['simulate_sequence', { actions: ["K'Sante"] }, /Fearless-locked/],
+    ['simulate_sequence', { mode: 'invalid' }, /mode/],
+    ['opponent_dossier', { team: 'blue' }, /team/],
+    ['opponent_dossier', { banLimit: 0 }, /banLimit/],
   ] as const)('reports invalid %s arguments %j to Junie', (tool, args, reason) => {
     const reply = handleMcpRequest({ id: 42, method: 'tools/call', params: { name: 'draftbook_' + tool, arguments: args } });
     expect(reply).toMatchObject({ id: 42, result: { isError: true, content: [{ text: expect.stringMatching(reason) }] } });
+  });
+
+  it('simulates legal multi-step Fearless sequences and builds opponent & self-scout dossiers', () => {
+    const proj = executeTool('draftbook_simulate_sequence', {}) as {
+      steps: Array<{ slot: string; champ: string; delta: number }>;
+      nextRecommendations: Array<{ champ: string }>;
+      finalEdge: number;
+    };
+    expect(proj.steps).toHaveLength(2);
+    expect(proj.steps[0].slot).toBe('BP4');
+    expect(proj.nextRecommendations.length).toBeGreaterThan(0);
+
+    const top1 = recommend(series, 1)[0].champ;
+    const explicit = executeTool('draftbook_simulate_sequence', {
+      actions: [champ(top1).name],
+      mode: 'soft',
+    }) as { mode: string; steps: Array<{ champ: string }> };
+    expect(explicit.mode).toBe('soft');
+    expect(explicit.steps).toHaveLength(1);
+    expect(explicit.steps[0].champ).toBe(top1);
+
+    const opp = executeTool('draftbook_opponent_dossier', {}) as {
+      teamKey: string;
+      roles: Array<{ role: string; openCoreCount: number }>;
+      mostVulnerableRole: { role: string };
+      topTargetBans: Array<{ champ: string }>;
+    };
+    expect(opp.teamKey).toBe('away');
+    expect(opp.roles).toHaveLength(5);
+    expect(opp.mostVulnerableRole.role).toBeTruthy();
+    expect(opp.topTargetBans.length).toBeGreaterThan(0);
+
+    const selfDossier = executeTool('draftbook_opponent_dossier', { team: 'home', banLimit: 3 }) as {
+      teamKey: string;
+      teamTag: string;
+      topTargetBans: Array<{ champ: string }>;
+    };
+    expect(selfDossier.teamKey).toBe('home');
+    expect(selfDossier.teamTag).toBe('C9');
+    expect(selfDossier.topTargetBans.length).toBeLessThanOrEqual(3);
   });
 });
 
@@ -209,14 +257,14 @@ describe('standalone Node stdio bundle', () => {
     input: input.join('\n') + '\n', encoding: 'utf8', timeout: 10000,
   }).trim().split('\n').map(line => JSON.parse(line));
 
-  it('initializes, lists and calls all eight tools with the same results as the TypeScript server', () => {
+  it('initializes, lists and calls all ten tools with the same results as the TypeScript server', () => {
     const requests = [
       { id: 1, method: 'initialize', params: null }, { method: 'notifications/initialized' },
       { id: 2, method: 'tools/list' },
       ...TOOLS.map(({ name }, i) => ({ id: i + 3, method: 'tools/call', params: { name, arguments: {} } })),
     ].map(req => ({ jsonrpc: '2.0', ...req }));
     const replies = run(requests.map(req => JSON.stringify(req)));
-    expect(replies).toHaveLength(10);
+    expect(replies).toHaveLength(12);
     expect(replies).toEqual(requests.map(handleMcpRequest).filter(Boolean));
     for (const reply of replies.slice(2)) expect(reply.result.isError).toBe(false);
   }, 15000);

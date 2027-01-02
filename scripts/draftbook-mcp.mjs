@@ -473,6 +473,15 @@ function fearlessLocks(series, gi, team) {
 function lockOn(series, gi, actor, kind, champId) {
   return fearlessLocks(series, gi, kind === "pick" ? actor : other(actor)).get(champId);
 }
+function fearlessConflicts(series) {
+  return series.games.flatMap(
+    (g, gi) => g.actions.flatMap((champId, i) => {
+      const { side, kind } = DRAFT_SEQUENCE[i];
+      const lock = lockOn(series, gi, teamOnSide(g, side), kind, champId);
+      return lock ? [{ champ: champId, lockedIn: lock.game, by: lock.by, usedIn: g.n, kind }] : [];
+    })
+  );
+}
 function laterUse(series, gi, team, champId) {
   if (series.mode === "standard") return null;
   for (const g of series.games.slice(gi + 1)) {
@@ -484,6 +493,50 @@ function laterUse(series, gi, team, champId) {
     if (series.mode === "hard" || needs === team) return { champ: champId, lockedIn: series.games[gi].n, by: team, usedIn: g.n, kind };
   }
   return null;
+}
+var RefusalError = class extends DraftError {
+  title;
+  lines;
+  hint;
+  constructor(title, lines, hint) {
+    super(`${title}: ${lines.join("; ")}`);
+    this.name = "RefusalError";
+    this.title = title;
+    this.lines = lines;
+    this.hint = hint;
+  }
+};
+var FearlessConflictError = class extends RefusalError {
+  conflicts;
+  constructor(title, lines, hint, conflicts) {
+    super(title, lines, hint);
+    this.name = "FearlessConflictError";
+    this.conflicts = conflicts;
+  }
+};
+var MODE_NAMES = { hard: "Hard Fearless", soft: "Soft Fearless", standard: "Standard" };
+var gameList = (games) => {
+  const names = [...games].sort((a, b) => a - b).map((n) => `G${n}`);
+  return names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+};
+function describeSwitch(series, conflicts) {
+  const soft = series.mode === "soft";
+  const rows = /* @__PURE__ */ new Map();
+  for (const c of conflicts) {
+    const key = soft ? `${c.by}:${c.champ}` : c.champ;
+    const row = rows.get(key) ?? { champ: c.champ, by: c.by, picked: /* @__PURE__ */ new Set(), banned: /* @__PURE__ */ new Set() };
+    row.picked.add(c.lockedIn);
+    (c.kind === "pick" ? row.picked : row.banned).add(c.usedIn);
+    rows.set(key, row);
+  }
+  return [...rows.values()].map((r) => {
+    const name = champ(r.champ).name;
+    const when = `${r.picked.size === 2 ? "both " : ""}${gameList(r.picked)}`;
+    const played = soft ? `${teamProfile(series, r.by).tag} played ${name} in ${when}` : `${name} played in ${when}`;
+    if (!r.banned.size) return played;
+    const banner = soft ? `${teamProfile(series, other(r.by)).tag} banned it` : "banned";
+    return `${played}, ${banner} in ${gameList(r.banned)}`;
+  });
 }
 function canAct(series, champId) {
   if (!isChampion(champId)) return { ok: false, reason: `Unknown champion "${champId}"` };
@@ -545,6 +598,15 @@ function act(series, champId) {
     g.actions.push(champId);
     return g;
   });
+}
+function setMode(series, mode) {
+  const next = { ...series, mode };
+  const conflicts = fearlessConflicts(next);
+  if (conflicts.length) {
+    const hint = `Still on ${MODE_NAMES[series.mode]}. Redraft the later game to switch.`;
+    throw new FearlessConflictError(`Cannot switch to ${MODE_NAMES[mode]}`, describeSwitch(next, conflicts), hint, conflicts);
+  }
+  return next;
 }
 function setActive(series, gi) {
   if (gi < 0 || gi >= series.games.length) throw new DraftError(`No game ${gi + 1} in this series`);
@@ -1789,6 +1851,124 @@ function stageBrief(series, maxChars) {
 ${formatDiscordBrief(series)}`;
   return full.length <= maxChars ? full : summary.slice(0, maxChars);
 }
+function simulateSequence(series, champIds, mode) {
+  let line = mode && mode !== series.mode ? setMode(series, mode) : series;
+  const startGame = activeGame(line);
+  const startSlot = currentStep(startGame)?.label ?? "complete";
+  const startEdge = evaluate(line).edge;
+  const steps = [];
+  for (let i = 0; i < champIds.length; i += 1) {
+    const g = activeGame(line);
+    const cur = currentStep(g);
+    if (!cur) throw new Error(`Step ${i + 1}: Game ${g.n} draft is already complete.`);
+    const id = champIds[i];
+    const check = canAct(line, id);
+    if (!check.ok) throw new Error(`Step ${i + 1} (${cur.label}): ${check.reason}`);
+    const edgeBefore = evaluate(line).edge;
+    line = act(line, id);
+    const edgeAfter = evaluate(line).edge;
+    steps.push({
+      step: i + 1,
+      game: g.n,
+      slot: cur.label,
+      side: cur.side,
+      kind: cur.kind,
+      champ: id,
+      name: champ(id).name,
+      edgeBefore,
+      edgeAfter,
+      delta: Number((edgeAfter - edgeBefore).toFixed(1))
+    });
+  }
+  const endGame = activeGame(line);
+  const nextStep = currentStep(endGame);
+  const evalEnd = evaluate(line);
+  const nextRecs = nextStep ? recommend(line, 3).map((r) => ({
+    champ: r.champ,
+    name: champ(r.champ).name,
+    role: r.role,
+    score: r.score
+  })) : [];
+  return {
+    mode: line.mode,
+    startGame: startGame.n,
+    startSlot,
+    startEdge,
+    endGame: endGame.n,
+    nextSlot: nextStep?.label ?? "complete",
+    finalEdge: evalEnd.edge,
+    netDelta: Number((evalEnd.edge - startEdge).toFixed(1)),
+    damageSplit: {
+      blue: evalEnd.blue.damage,
+      red: evalEnd.red.damage
+    },
+    steps,
+    nextRecommendations: nextRecs
+  };
+}
+function opponentDossier(series, team = "away", banLimit = 5) {
+  const game = activeGame(series);
+  const squad = series[team];
+  const side = sideOfTeam(game, team);
+  const pools = poolStatus(series, team);
+  const survival = analyzePoolSurvival(series, squad);
+  const cliff = tier1Cliff(series, series.mode, team);
+  const topBans = pinchBanTargets(series, team, banLimit).map((b) => ({
+    champ: b.champ,
+    name: champ(b.champ).name,
+    value: b.value,
+    reasons: b.reasons.map((r) => r.label)
+  }));
+  const roles = pools.map((p) => {
+    const openCore = p.entries.filter((e) => e.state === "open" && e.tier !== "Pocket");
+    const locked = p.entries.filter((e) => e.state !== "open");
+    const cliffRole = cliff.roles.find((r) => r.role === p.role);
+    const futureMin = cliffRole ? Math.min(...cliffRole.cells.slice(series.active).map((c) => c.open.length)) : 0;
+    const rosterEntry = squad.roster.find((r) => r.role === p.role);
+    return {
+      role: p.role,
+      player: p.player,
+      filledInGame: game.roles[side][p.role] ? champ(game.roles[side][p.role]).name : null,
+      openCoreCount: openCore.length,
+      survivalTier: survivalStatus(openCore.length),
+      openChampions: p.entries.filter((e) => e.state === "open").map((e) => {
+        const meta = rosterEntry?.pool.find((m) => m.champ === e.champ);
+        return {
+          champ: e.champ,
+          name: champ(e.champ).name,
+          tier: e.tier,
+          games: meta?.games ?? null,
+          winRate: meta?.winRate ?? null
+        };
+      }),
+      lockedOrSpent: locked.map((e) => ({
+        champ: e.champ,
+        name: champ(e.champ).name,
+        state: e.state
+      })),
+      minProjectedTier1Supply: futureMin
+    };
+  });
+  const mostVulnerable = [...roles].sort((a, b) => a.openCoreCount - b.openCoreCount)[0] ?? null;
+  return {
+    game: game.n,
+    mode: series.mode,
+    teamKey: team,
+    teamName: squad.name,
+    teamTag: squad.tag,
+    side,
+    fearlessAlert: survival.alert,
+    firstCliffGame: cliff.first?.game ?? null,
+    mostVulnerableRole: mostVulnerable ? {
+      role: mostVulnerable.role,
+      player: mostVulnerable.player,
+      openCoreCount: mostVulnerable.openCoreCount,
+      survivalTier: mostVulnerable.survivalTier
+    } : null,
+    roles,
+    topTargetBans: topBans
+  };
+}
 
 // src/engine/lookahead.ts
 var REPLY_LIMIT = 2;
@@ -1918,7 +2098,7 @@ function counterReplyTree(series, candidate) {
 
 // src/mcp/server.ts
 var PROTOCOL_VERSION = "2024-11-05";
-var SERVER_INFO = { name: "draftbook-mcp", version: "3.13.0" };
+var SERVER_INFO = { name: "draftbook-mcp", version: "3.14.0" };
 var TOOLS = [
   {
     name: "draftbook_recommend_next",
@@ -1987,6 +2167,50 @@ var TOOLS = [
     inputSchema: {
       type: "object",
       properties: { maxChars: { type: "integer", minimum: 500, maximum: 2e3, default: 1900 } },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "draftbook_simulate_sequence",
+    description: "Replay and validate a sequence of 1-10 legal champion picks/bans from the active Fearless slot (defaults to a 3-step #1 projection), reporting step-by-step edge deltas, damage split, and next calls.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        actions: {
+          type: "array",
+          minItems: 1,
+          maxItems: 10,
+          items: { type: "string" },
+          description: "Champion IDs or display names to lock sequentially. Omit to simulate 3 top-ranked steps."
+        },
+        mode: {
+          type: "string",
+          enum: ["hard", "soft", "standard"],
+          description: "Optional Fearless ruleset override (hard, soft, or standard)."
+        }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "draftbook_opponent_dossier",
+    description: "Return a full scouting dossier for the opponent (or own squad): per-role Signature/Comfort/Pocket depth, Fearless pool erosion, most vulnerable pinch-ban role, and top target bans.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        team: {
+          type: "string",
+          enum: ["away", "home"],
+          default: "away",
+          description: "away = opponent scouting dossier (default), home = Cloud9 self-scout."
+        },
+        banLimit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 8,
+          default: 5
+        }
+      },
       additionalProperties: false
     }
   }
@@ -2089,6 +2313,45 @@ function executeTool(name, args = {}) {
   }
   if (name === "draftbook_stage_brief") {
     return stageBrief(series, integerArg(args, "maxChars", 500, 2e3, 1900));
+  }
+  if (name === "draftbook_simulate_sequence") {
+    const modeArg = args.mode;
+    let mode;
+    if (modeArg !== void 0) {
+      if (modeArg !== "hard" && modeArg !== "soft" && modeArg !== "standard") {
+        throw new Error("mode must be hard, soft, or standard.");
+      }
+      mode = modeArg;
+    }
+    let ids;
+    if (args.actions === void 0) {
+      let probe = mode && mode !== series.mode ? setMode(series, mode) : series;
+      ids = [];
+      for (let i = 0; i < 2; i += 1) {
+        const next = recommend(probe, 1)[0]?.champ;
+        if (!next) break;
+        ids.push(next);
+        probe = act(probe, next);
+      }
+    } else {
+      if (!Array.isArray(args.actions) || args.actions.length < 1 || args.actions.length > 10) {
+        throw new Error("actions must be an array of 1 to 10 champion IDs or display names.");
+      }
+      ids = args.actions.map((raw, idx) => {
+        if (typeof raw !== "string" || !raw.trim()) {
+          throw new Error(`actions[${idx}] must be a non-empty champion ID or display name.`);
+        }
+        const resolved = resolveChampion(raw);
+        if (!resolved) throw new Error(`Unknown champion "${raw}" at actions[${idx}].`);
+        return resolved;
+      });
+    }
+    return simulateSequence(series, ids, mode);
+  }
+  if (name === "draftbook_opponent_dossier") {
+    const team = args.team === void 0 ? "away" : args.team;
+    if (team !== "away" && team !== "home") throw new Error("team must be away or home.");
+    return opponentDossier(series, team, integerArg(args, "banLimit", 1, 8, 5));
   }
   throw new Error(`Unknown MCP tool: ${name}`);
 }

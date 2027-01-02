@@ -7,14 +7,15 @@ import * as readline from 'node:readline';
 import { BACKTEST_PROOF } from '../data/backtestProof';
 import { CHAMPIONS, champ } from '../data/champions';
 import { demoMidSeries } from '../data/presets';
-import { banSheet, compareLocks, stageBrief } from './coaching';
+import { banSheet, compareLocks, opponentDossier, simulateSequence, stageBrief } from './coaching';
 import { forecastCliff } from '../engine/cliff';
-import { canAct, currentStep, teamOnSide } from '../engine/draft';
+import { act, canAct, currentStep, setMode, teamOnSide } from '../engine/draft';
 import { counterReplyTree } from '../engine/lookahead';
 import { draftEdgeTrajectory, evaluate, recommend } from '../engine/macro';
+import type { FearlessMode } from '../engine/types';
 
 export const PROTOCOL_VERSION = '2024-11-05';
-export const SERVER_INFO = { name: 'draftbook-mcp', version: '3.13.0' };
+export const SERVER_INFO = { name: 'draftbook-mcp', version: '3.14.0' };
 
 export const TOOLS = [
   {
@@ -84,6 +85,50 @@ export const TOOLS = [
     inputSchema: {
       type: 'object',
       properties: { maxChars: { type: 'integer', minimum: 500, maximum: 2000, default: 1900 } },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'draftbook_simulate_sequence',
+    description: 'Replay and validate a sequence of 1-10 legal champion picks/bans from the active Fearless slot (defaults to a 3-step #1 projection), reporting step-by-step edge deltas, damage split, and next calls.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        actions: {
+          type: 'array',
+          minItems: 1,
+          maxItems: 10,
+          items: { type: 'string' },
+          description: 'Champion IDs or display names to lock sequentially. Omit to simulate 3 top-ranked steps.',
+        },
+        mode: {
+          type: 'string',
+          enum: ['hard', 'soft', 'standard'],
+          description: 'Optional Fearless ruleset override (hard, soft, or standard).',
+        },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'draftbook_opponent_dossier',
+    description: 'Return a full scouting dossier for the opponent (or own squad): per-role Signature/Comfort/Pocket depth, Fearless pool erosion, most vulnerable pinch-ban role, and top target bans.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        team: {
+          type: 'string',
+          enum: ['away', 'home'],
+          default: 'away',
+          description: 'away = opponent scouting dossier (default), home = Cloud9 self-scout.',
+        },
+        banLimit: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 8,
+          default: 5,
+        },
+      },
       additionalProperties: false,
     },
   },
@@ -200,6 +245,47 @@ export function executeTool(name: string, args: Record<string, unknown> = {}): u
 
   if (name === 'draftbook_stage_brief') {
     return stageBrief(series, integerArg(args, 'maxChars', 500, 2000, 1900));
+  }
+
+  if (name === 'draftbook_simulate_sequence') {
+    const modeArg = args.mode;
+    let mode: FearlessMode | undefined;
+    if (modeArg !== undefined) {
+      if (modeArg !== 'hard' && modeArg !== 'soft' && modeArg !== 'standard') {
+        throw new Error('mode must be hard, soft, or standard.');
+      }
+      mode = modeArg;
+    }
+    let ids: string[];
+    if (args.actions === undefined) {
+      let probe = mode && mode !== series.mode ? setMode(series, mode) : series;
+      ids = [];
+      for (let i = 0; i < 2; i += 1) {
+        const next = recommend(probe, 1)[0]?.champ;
+        if (!next) break;
+        ids.push(next);
+        probe = act(probe, next);
+      }
+    } else {
+      if (!Array.isArray(args.actions) || args.actions.length < 1 || args.actions.length > 10) {
+        throw new Error('actions must be an array of 1 to 10 champion IDs or display names.');
+      }
+      ids = args.actions.map((raw, idx) => {
+        if (typeof raw !== 'string' || !raw.trim()) {
+          throw new Error(`actions[${idx}] must be a non-empty champion ID or display name.`);
+        }
+        const resolved = resolveChampion(raw);
+        if (!resolved) throw new Error(`Unknown champion "${raw}" at actions[${idx}].`);
+        return resolved;
+      });
+    }
+    return simulateSequence(series, ids, mode);
+  }
+
+  if (name === 'draftbook_opponent_dossier') {
+    const team = args.team === undefined ? 'away' : args.team;
+    if (team !== 'away' && team !== 'home') throw new Error('team must be away or home.');
+    return opponentDossier(series, team, integerArg(args, 'banLimit', 1, 8, 5));
   }
 
   throw new Error(`Unknown MCP tool: ${name}`);

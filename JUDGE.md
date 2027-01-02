@@ -1,4 +1,4 @@
-# DRAFTBOOK v3.13.0 · 30-second judge path
+# DRAFTBOOK v3.14.0 · 30-second judge path
 
 **Cloud9 × JetBrains Sky’s the Limit 2026 · Category 2 (LoL) · Best AI-Powered Workflow Story**
 
@@ -17,7 +17,7 @@
 - [Stage Sheet](https://keyrook-labs.github.io/draftbook/?demo=mid#/sheet) opens a **one-page landscape A4** handoff. Check the draft, lockouts, Turning Point, objective timings and pinch targets, then select **Print A4 Sheet**.
 - For a scouting drill, open **Scout → Import Match Log → Load GRID-Style Bo5 Series JSON** and load the opponent profile. The synthetic example recomputes the pools from five games.
 
-## Try all eight tools in JetBrains Junie
+## Try all ten tools in JetBrains Junie
 
 Open the repository in WebStorm. [Junie’s configuration](.junie/mcp/mcp.json) launches `node scripts/draftbook-mcp.mjs` from the project root. The standalone server needs only Node 20+. Each call starts at the same synthetic G3 BP4 position as the mid-draft link. Browser edits stay in the browser.
 
@@ -27,9 +27,10 @@ Open the repository in WebStorm. [Junie’s configuration](.junie/mcp/mcp.json) 
 | “Which pick swung the draft, and when does Hard run short?” | `draftbook_edge_trajectory`, `draftbook_fearless_cliff` |
 | “Compare the top two locks and give me one pinch ban per phase for C9.” | `draftbook_compare_branches`, `draftbook_ban_sheet` |
 | “Explain Hit@5, then write a 500-character stage call.” | `draftbook_grid_proof`, `draftbook_stage_brief` |
+| “Simulate a legal multi-step sequence and build the opponent scouting dossier.” | `draftbook_simulate_sequence`, `draftbook_opponent_dossier` |
 
 The default comparison puts Kindred **+2.5** edge points ahead of Renekton immediately after the lock. The recommendation also weighs player comfort, denial and future costs. With G3 bans closed, C9’s next ban turns start at G4 **RB1** and **RB4** after sides swap.
 
-**Verified v3.13.0** · 335 Vitest checks passed offline with 5 corpus checks skipped. All 340 passed with local GRID data, including 25 MCP tests and 8 license guards. To reproduce the benchmark locally, point `STL_DATA_DIR` at the licensed clone outside the repository and run `npm run grid:backtest`.
+**Verified v3.14.0** · 342 Vitest checks passed offline with 5 corpus checks skipped (347 total across 16 files, including 32 MCP tests covering all 10 tools and 8 license guards). To reproduce the benchmark locally, point `STL_DATA_DIR` at the licensed clone outside the repository and run `npm run grid:backtest`.
 
 [Tool reference](README.md#jetbrains-junie-mcp) · [Methodology](docs_dev/METHODOLOGY.md) · [AI workflow story](AI_SHOWCASE.md)

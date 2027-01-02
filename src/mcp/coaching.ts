@@ -2,11 +2,11 @@ import { champ } from '../data/champions';
 import { compareBranches, saveLineBranch } from '../engine/branchDiff';
 import { discordSafe, formatDiscordBrief } from '../engine/brief';
 import { projectSeries, tier1Cliff } from '../engine/cliff';
-import { act, activeGame, currentStep, other, setActive, sideOfTeam, teamOnSide } from '../engine/draft';
+import { act, activeGame, canAct, currentStep, other, setActive, setMode, sideOfTeam, teamOnSide } from '../engine/draft';
 import { OBJECTIVES, autoStep, draftEdgeTrajectory, evaluate, pinchBanTargets, poolStatus, recommend } from '../engine/macro';
 import { forecastPoolCost, poolEntropy, type Depth } from '../engine/poolCost';
 import { analyzePoolSurvival, survivalStatus } from '../engine/poolSurvival';
-import type { Series, Side, TeamKey } from '../engine/types';
+import type { FearlessMode, Series, Side, TeamKey } from '../engine/types';
 
 /** Follow the team across side swaps. Each phase starts on the unmodified #1 forecast. */
 function* banTurns(series: Series, actor: TeamKey): Generator<Series, void> {
@@ -141,4 +141,152 @@ export function stageBrief(series: Series, maxChars: number): string {
   ].filter(Boolean).join('\n');
   const full = `${summary}\n\n${formatDiscordBrief(series)}`;
   return full.length <= maxChars ? full : summary.slice(0, maxChars);
+}
+
+/**
+ * Replay an explicit sequence of champion locks/bans from the active Fearless slot,
+ * enforcing legality at every turn and reporting step-by-step edge deltas and next calls.
+ */
+export function simulateSequence(
+  series: Series,
+  champIds: readonly string[],
+  mode?: FearlessMode,
+) {
+  let line = mode && mode !== series.mode ? setMode(series, mode) : series;
+  const startGame = activeGame(line);
+  const startSlot = currentStep(startGame)?.label ?? 'complete';
+  const startEdge = evaluate(line).edge;
+  const steps: Array<{
+    step: number;
+    game: number;
+    slot: string;
+    side: Side;
+    kind: 'ban' | 'pick';
+    champ: string;
+    name: string;
+    edgeBefore: number;
+    edgeAfter: number;
+    delta: number;
+  }> = [];
+
+  for (let i = 0; i < champIds.length; i += 1) {
+    const g = activeGame(line);
+    const cur = currentStep(g);
+    if (!cur) throw new Error(`Step ${i + 1}: Game ${g.n} draft is already complete.`);
+    const id = champIds[i];
+    const check = canAct(line, id);
+    if (!check.ok) throw new Error(`Step ${i + 1} (${cur.label}): ${check.reason}`);
+    const edgeBefore = evaluate(line).edge;
+    line = act(line, id);
+    const edgeAfter = evaluate(line).edge;
+    steps.push({
+      step: i + 1,
+      game: g.n,
+      slot: cur.label,
+      side: cur.side,
+      kind: cur.kind,
+      champ: id,
+      name: champ(id).name,
+      edgeBefore,
+      edgeAfter,
+      delta: Number((edgeAfter - edgeBefore).toFixed(1)),
+    });
+  }
+
+  const endGame = activeGame(line);
+  const nextStep = currentStep(endGame);
+  const evalEnd = evaluate(line);
+  const nextRecs = nextStep ? recommend(line, 3).map((r) => ({
+    champ: r.champ,
+    name: champ(r.champ).name,
+    role: r.role,
+    score: r.score,
+  })) : [];
+
+  return {
+    mode: line.mode,
+    startGame: startGame.n,
+    startSlot,
+    startEdge,
+    endGame: endGame.n,
+    nextSlot: nextStep?.label ?? 'complete',
+    finalEdge: evalEnd.edge,
+    netDelta: Number((evalEnd.edge - startEdge).toFixed(1)),
+    damageSplit: {
+      blue: evalEnd.blue.damage,
+      red: evalEnd.red.damage,
+    },
+    steps,
+    nextRecommendations: nextRecs,
+  };
+}
+
+/**
+ * Full scouting dossier for a squad (opponent by default, or own squad for self-scout):
+ * per-role Signature/Comfort/Pocket depth, Fearless pool erosion, cliff risk, and top target bans.
+ */
+export function opponentDossier(series: Series, team: TeamKey = 'away', banLimit = 5) {
+  const game = activeGame(series);
+  const squad = series[team];
+  const side = sideOfTeam(game, team);
+  const pools = poolStatus(series, team);
+  const survival = analyzePoolSurvival(series, squad);
+  const cliff = tier1Cliff(series, series.mode, team);
+  const topBans = pinchBanTargets(series, team, banLimit).map((b) => ({
+    champ: b.champ,
+    name: champ(b.champ).name,
+    value: b.value,
+    reasons: b.reasons.map((r) => r.label),
+  }));
+
+  const roles = pools.map((p) => {
+    const openCore = p.entries.filter((e) => e.state === 'open' && e.tier !== 'Pocket');
+    const locked = p.entries.filter((e) => e.state !== 'open');
+    const cliffRole = cliff.roles.find((r) => r.role === p.role);
+    const futureMin = cliffRole ? Math.min(...cliffRole.cells.slice(series.active).map((c) => c.open.length)) : 0;
+    const rosterEntry = squad.roster.find((r) => r.role === p.role);
+    return {
+      role: p.role,
+      player: p.player,
+      filledInGame: game.roles[side][p.role] ? champ(game.roles[side][p.role]!).name : null,
+      openCoreCount: openCore.length,
+      survivalTier: survivalStatus(openCore.length),
+      openChampions: p.entries.filter((e) => e.state === 'open').map((e) => {
+        const meta = rosterEntry?.pool.find((m) => m.champ === e.champ);
+        return {
+          champ: e.champ,
+          name: champ(e.champ).name,
+          tier: e.tier,
+          games: meta?.games ?? null,
+          winRate: meta?.winRate ?? null,
+        };
+      }),
+      lockedOrSpent: locked.map((e) => ({
+        champ: e.champ,
+        name: champ(e.champ).name,
+        state: e.state,
+      })),
+      minProjectedTier1Supply: futureMin,
+    };
+  });
+
+  const mostVulnerable = [...roles].sort((a, b) => a.openCoreCount - b.openCoreCount)[0] ?? null;
+  return {
+    game: game.n,
+    mode: series.mode,
+    teamKey: team,
+    teamName: squad.name,
+    teamTag: squad.tag,
+    side,
+    fearlessAlert: survival.alert,
+    firstCliffGame: cliff.first?.game ?? null,
+    mostVulnerableRole: mostVulnerable ? {
+      role: mostVulnerable.role,
+      player: mostVulnerable.player,
+      openCoreCount: mostVulnerable.openCoreCount,
+      survivalTier: mostVulnerable.survivalTier,
+    } : null,
+    roles,
+    topTargetBans: topBans,
+  };
 }

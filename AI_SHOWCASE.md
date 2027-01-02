@@ -1,6 +1,6 @@
 # How AI helped DRAFTBOOK turn a hunch into a draft plan
 
-**DRAFTBOOK v3.13.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL) · $1,000 Best AI-Powered Workflow Story**
+**DRAFTBOOK v3.14.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL) · $1,000 Best AI-Powered Workflow Story**
 
 At Game 3 BP1, a coach has seconds to weigh a strong pick against two likely replies and the comfort picks it will cost in Game 4. Our first answer was a line of forecast text. In v3.3, the coach can open **2-Ply Tree**, choose either reply, see the next legal Cloud9 answer, and fork that exact line into **Branches & Plan**. Fork the other reply and the two plans can be compared side by side. The live draft stays on the board.
 
@@ -17,7 +17,7 @@ The work was a series of small AI-assisted changes reviewed through shared WebSt
 
 **How to verify it.** Run `npm run build:mcp` and `npm test -- src/mcp/server.test.ts`. The [25 MCP tests](src/mcp/server.test.ts) start the actual Node bundle and compare all eight replies with the TypeScript server. One stream sends malformed JSON, null parameters and a locked K'Sante request before a legal Lee Sin comparison and a short brief. This checks that an error leaves the next call usable.
 
-The v3.13.0 run covered **16 test files**. **335 tests passed offline** with five corpus checks skipped. **340/340 passed with local GRID data**, including all **8 license guards**. The checks include the standalone MCP bundle and both site builds. Chrome reported `scrollHeight === 800` at 1280×800, and the printed sheet occupied one landscape A4 page.
+The v3.14.0 run covered **16 test files**. **342 tests passed offline** with five corpus checks skipped (347 total, including 32 MCP tests covering all 10 tools and all **8 license guards**). The checks include the standalone MCP bundle and both site builds. Chrome reported `scrollHeight === 800` at 1280×800, and the printed sheet occupied one landscape A4 page.
 
 ## JetBrains Tool Matrix & Verification Pipeline
 
@@ -29,7 +29,7 @@ The v3.13.0 run covered **16 test files**. **335 tests passed offline** with fiv
 
 ```mermaid
 flowchart LR
-  J["Junie (.junie/guidelines.md + 8-tool MCP)"] --> A["JetBrains Air Parallel Streams"]
+  J["Junie (.junie/guidelines.md + 10-tool MCP)"] --> A["JetBrains Air Parallel Streams"]
   A --> E["Pure Draft, 2-Ply & Trajectory Engine (<1.2ms p95)"]
   A --> U["1280×800 Zero-Scroll Desk UI & A4 Stage Sheet"]
   E --> V["340/340 Vitest with GRID including 8 license checks"]
