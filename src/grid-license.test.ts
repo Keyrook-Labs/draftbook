@@ -37,9 +37,9 @@ const git = (...args: string[]) => {
 const DATA_FILE =
   /\.(zst|jsonl|parquet|sqlite3?|duckdb)$|(^|\/)(games|rosters|teams|players|characters|tournaments|series)\.csv$|(^|\/)\.cache\/|grid-scouting\.json$|stl-hackathon-2026-grid-starter|stl-grid-data/i;
 
-/** The app's data and the built site. */
-const BUILT = ['docs', 'dist'].flatMap(walk);
-const SHIPPED = [...walk('src/data'), 'src/components/ProofModal.tsx', ...BUILT.filter((f) => /\.(js|css|html|txt|json)$/.test(f))];
+/** The app data, local MCP executable and both site builds. */
+const BUILT = ['scripts/draftbook-mcp.mjs', ...['docs', 'dist'].flatMap(walk)];
+const SHIPPED = [...walk('src/data'), 'src/components/ProofModal.tsx', ...BUILT.filter((f) => /\.(m?js|css|html|txt|json)$/.test(f))];
 
 /** Quoted values, split on the separators a CSV or list would use. */
 function values(source: string): string[] {
@@ -88,8 +88,8 @@ describe('GRID license: nothing from the data in this repository', () => {
     if (ignored !== null) expect(ignored.split('\n').filter(Boolean)).toEqual(samples);
   });
 
-  it('ships no GRID identifiers or export files in the built site', () => {
-    for (const file of BUILT.filter((f) => /\.(js|css|html)$/.test(f))) {
+  it('ships no GRID identifiers or export files in the MCP bundle or built site', () => {
+    for (const file of BUILT.filter((f) => /\.(m?js|css|html)$/.test(f))) {
       const text = read(file);
       // Champion and game ids in GRID tables are UUIDs; the app has none of its own.
       expect(text, file).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
@@ -126,7 +126,7 @@ describe('GRID license: only fictional teams and players in the app and the buil
     expect([...handles].filter((h) => !FICTIONAL_HANDLES.includes(h))).toEqual([]);
   });
 
-  it('names no professional organisation in src/data/ or docs/', () => {
+  it('names no professional organisation in the app data, MCP bundle or built site', () => {
     expect(SHIPPED.length).toBeGreaterThan(4);
     for (const file of SHIPPED) {
       const text = read(file);
@@ -161,7 +161,7 @@ const dataDir = (() => {
 const WORDS = ['clear', 'none', 'hidden', 'on', 'chips', 'route', 'mix', 't1', 'cloud9', ...CHAMPIONS.flatMap((c) => [c.id, c.name.toLowerCase()])];
 
 describe.skipIf(!dataDir)('GRID license: no real name from the local corpus (set STL_DATA_DIR)', () => {
-  it('has no real player handle or team name in src/data/ or docs/', () => {
+  it('has no real player handle or team name in the app data, MCP bundle or built site', () => {
     const table = (name: string) => parseCsv(readFileSync(join(dataDir!, 'meta', `${name}.csv`), 'utf8'));
     const real = new Set(
       [...table('players'), ...table('teams')].flatMap((r) => [r.name, ...r.other_names.split(';')]).map((n) => n.trim().toLowerCase()).filter(Boolean),

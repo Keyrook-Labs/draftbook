@@ -37,13 +37,30 @@ DRAFTBOOK is an offline Fearless draft and macro prep desk for League of Legends
 - Do not add runtime dependencies without a strong reason.
 - `Enter` locks the highlighted champion only when no control has focus (the search box and draftable tiles excepted). The desk stops mouse clicks from focusing buttons, so new buttons need no per-button handling.
 
+## Junie MCP server · v3.13.0
+
+`.junie/mcp/mcp.json` launches `node scripts/draftbook-mcp.mjs` from the project root. Edit `src/mcp/server.ts` and the pure adapters in `src/mcp/coaching.ts`. Run `npm run build:mcp` to regenerate the standalone esbuild bundle. Only Node built-ins may remain external. Keep stdout for newline-delimited JSON-RPC, preserve null-params handling and answer parse errors with `-32700`. Every request starts at `demoMidSeries()` (synthetic G3 BP4). Browser state and GRID inputs stay separate.
+
+| Tool | Engine contract |
+| --- | --- |
+| `draftbook_recommend_next` | `recommend` and `evaluate` supply ranked reasons and edge. Default `limit` is 5, range 1–8. |
+| `draftbook_2ply_tree` | Resolve `champion` or take #1. Validate the lock and follow real slots with `counterReplyTree`. |
+| `draftbook_fearless_cliff` | Summarize `forecastCliff` for Hard, Soft home and Soft away. |
+| `draftbook_grid_proof` | Serve only the aggregate `BACKTEST_PROOF` snapshot. |
+| `draftbook_edge_trajectory` | Use `draftEdgeTrajectory` for picks and Turning Point. |
+| `draftbook_ban_sheet` | Follow the team on the current `side` (blue/red, default on-clock) across swaps. Rank `pinchBanTargets` at the next legal turn in each phase, default 5 per phase, range 1–8. Use `poolEntropy`, `survivalStatus` and `tier1Cliff`. Bans never become series locks. |
+| `draftbook_compare_branches` | Resolve `champA` and `champB` independently, default #1 and #2. Use `act`, `saveLineBranch` and `compareBranches` for immediate B − A, then `projectSeries` and `forecastPoolCost` for later games. |
+| `draftbook_stage_brief` | Return plain Markdown in the MCP text block. Retain the current call, Turning Point, `OBJECTIVES`, ban priority and survival alerts at 500 characters. Include `formatDiscordBrief` when it fits. Default `maxChars` is 1900, range 500–2000. |
+
 ## Testing
 
 ```bash
-npm run typecheck && npm run build && npm run build:pages && npm test
+npm run build:mcp
+npm run typecheck && npm test && npm run build && npm run build:pages
 ```
 
-- `npm test` runs the offline suite. Run it again with `STL_DATA_DIR` pointing to a local GRID clone for live corpus checks and all eight license guards.
+- Verified v3.13.0 across 16 files. Offline Vitest passed 335 tests and skipped 5 corpus checks. With `STL_DATA_DIR` pointing to the local clone, 340/340 passed, including 25 MCP tests and all 8 GRID license guards. Repeat the corpus run after building both outputs.
+- `src/mcp/server.test.ts` compares all eight stdio tools against the TypeScript handlers. Cover display names, illegal locks, bounded arguments and recovery after malformed input.
 - Engine tests live in `src/engine/draft.test.ts` (node environment). Add them there for every behaviour change, including malformed-input cases. Behaviour tests that need a mid-draft board use `midBoard()`, so they do not move when the coach's ranking does. `src/components/sheet.test.ts` server-renders the stage sheet, `src/components/coach.test.ts` the Draft Coach cards, `src/components/scout.test.ts` the Scout tab and sheet after an import, and `src/components/export.test.ts` covers the report download and its buttons, which keeps React and the DOM out of `src/engine/`.
 - Visual checks: `?demo=mid` loads a deterministic mid-draft G3. Verify the board, Scout (before and after each one-click log), Branches & Plan, the Import / Export modal and the stage sheet at 1280×800 with zero overflow and zero console errors.
-- Run configurations for WebStorm / IntelliJ are in `.idea/runConfigurations/` (Dev Server, Run Tests, Build Pages).
+- Run configurations for WebStorm / IntelliJ are in `.idea/runConfigurations/` (Dev Server, Run Tests, Build Pages, DRAFTBOOK MCP Server).

@@ -1,8 +1,8 @@
-# DRAFTBOOK v3.12.0
+# DRAFTBOOK v3.13.0
 
 > **Live Demo (0 login):** **[https://keyrook-labs.github.io/draftbook/](https://keyrook-labs.github.io/draftbook/)** · **Mid-Draft Preview:** [`?demo=mid`](https://keyrook-labs.github.io/draftbook/?demo=mid) · **Proof:** [`#/proof`](https://keyrook-labs.github.io/draftbook/#/proof) · **Stage Sheet:** [`#/sheet`](https://keyrook-labs.github.io/draftbook/#/sheet) · **30s Judge Fast-Path:** [`JUDGE.md`](JUDGE.md) · **JetBrains AI Story:** [`AI_SHOWCASE.md`](AI_SHOWCASE.md)
 
-**Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs (`314/314` Vitest PASS · `5-Tool` JetBrains Junie MCP).**
+**Fearless Draft & Macro Prep Workbench for League of Legends coaching staffs (8 JetBrains Junie MCP tools · 340/340 Vitest checks with local GRID data).**
 Cloud9 x JetBrains "Sky's The Limit" Hackathon 2026, Category 2 (LoL): Macro Scouting & Fearless Draft Management.
 
 ## Visual Showcase
@@ -31,9 +31,31 @@ Screenshots are 1280×800 captures of the production build. The board shot uses 
 
 ![Architecture](docs_dev/ARCHITECTURE.svg)
 
+## JetBrains Junie MCP
+
+Wave 32 adds ban planning, branch comparisons and a stage brief to the five existing tools. [Junie’s configuration](.junie/mcp/mcp.json) runs `node scripts/draftbook-mcp.mjs` from the repository root. The checked-in ESM bundle needs only Node 20+ and speaks newline-delimited JSON-RPC 2.0 over stdio. The WebStorm run configuration is **DRAFTBOOK MCP Server (Junie)**.
+
+Each request uses the synthetic Apex Bo5 at [G3 BP4](https://keyrook-labs.github.io/draftbook/?demo=mid). The server recalculates from that position independently of the browser’s local state. All arguments are optional.
+
+| Tool | Arguments | Result |
+| --- | --- | --- |
+| `draftbook_recommend_next` | `limit` 1–8, default 5 | Ranked legal moves, signed reasons and current Blue edge |
+| `draftbook_2ply_tree` | `champion` ID or display name, default #1 | Two opponent replies and any allied follow-through or counter-answer in actual slot order |
+| `draftbook_fearless_cliff` | None | First role shortfall and G1–G5 Tier-1 supply under Hard and both teams’ Soft locks |
+| `draftbook_grid_proof` | None | Aggregate 745-series walk-forward benchmark |
+| `draftbook_edge_trajectory` | None | Pick-by-pick Blue edge and the largest swing after both teams have picked |
+| `draftbook_ban_sheet` | `limit` 1–8 per phase, default 5. `side` is `blue` or `red`, defaulting to the team on the clock | Ranked denials at each phase’s first available ban, target role, survival tier, remaining Signature/Comfort picks, entropy change, cliff impact and rationale |
+| `draftbook_compare_branches` | `champA`, `champB` as IDs or display names, defaulting independently to #1 and #2 | B minus A for edge, AD/AP/True split, Early/Mid/Late spikes and objective leads, plus G4/G5 comfort depth and entropy for both teams |
+| `draftbook_stage_brief` | `maxChars` 500–2000, default 1900 | Paste-ready Markdown with the active call, Turning Point, Season 2026 objectives, pinch priority and pool alerts. Includes the full desk brief when it fits. |
+
+**Try the trade-off.** Ask Junie to compare Renekton and Kindred. The immediate Blue edge moves from −4.8 to −2.3, while projected C9 TOP comfort depth entering G4 goes from zero to one. The projection fills later slots with the coach’s #1 move. Display names resolve before legality checks. `Lee Sin` is legal at BP4, while `K'Sante` returns the G2 Fearless lock.
+
+**Read the ban sheet.** G3 bans are closed, so current Blue follows C9 to Red in G4. The Phase 1 and Phase 2 lists use the first C9 ban in each phase on the baseline forecast. Each candidate is a separate what-if. A negative `deltaH` means the opponent loses pool entropy for that draft. Bans expire at game end. Only changes to projected picks can alter the next game’s opening Tier-1 supply.
+
+Rebuild with `npm run build:mcp` after engine or server edits. [The 25 MCP tests](src/mcp/server.test.ts) include subprocess checks against the executable. Across 16 test files, **335 passed offline and 5 were skipped**. With `STL_DATA_DIR` set, **340/340 passed**, including **8/8 GRID license guards**.
+
 ## What's new in v3.8.0–v3.12.0
 
-- **5-Tool Native JetBrains Junie MCP Server (`.junie/mcp/mcp.json` → `scripts/draftbook-mcp.mjs`).** Zero-dependency JSON-RPC 2.0 stdio MCP server exposing 5 live Fearless coaching tools (`draftbook_recommend_next`, `draftbook_2ply_tree`, `draftbook_fearless_cliff`, `draftbook_grid_proof`, and **`draftbook_edge_trajectory`**) directly inside WebStorm / JetBrains Junie (`314/314` Vitest PASS).
 - **Pick-by-Pick Draft Edge Trajectory & Turning Point (`v3.11.0–v3.12.0`).** Replays every locked pick sequentially through `draftEdgeTrajectory()` (normalized against neutral meta baseline on BP1) to render a compact broadcast-grade SVG momentum chart with hover tooltips and the exact **Draft Turning Point** (`TP RP2 Aurora -8.1`) in both **Branches & Plan** (strict `scrollHeight === 800`) and the **Printable 1-Page A4 Stage Sheet**.
 - **Hard vs Soft Fearless `G1→G5` Trajectory SVG & Graphic Branch Comparison (`v3.8.0–v3.9.0`).** Dual-curve `H 42→8` vs `S 42→21` Tier-1 depletion sparkline in `Tier-1 Cliff` and stacked AD/AP/True damage bars + bipolar Early/Mid/Late spike shifts + segmented Fearless fallout pips in `Compare branches` — all strictly zero-scroll (`scrollHeight === 800`) at `1280×800`.
 
@@ -223,22 +245,24 @@ src/
   engine/cliff.ts      Tier-1 meta cliff across the series, Hard against Soft Fearless
   engine/seriesSim.ts  Sim to G5: every unfinished game drafted with the coach's #1, and its one-step undo
   engine/hotkeys.ts    What 1–5, / and Shift+1–5 do, given focus and modifiers
-  engine/draft.test.ts Vitest engine suite (196 tests)
+  engine/draft.test.ts Vitest engine suite (198 tests)
+  mcp/                 Junie stdio server, coaching adapters and 25 tests
   grid-license.test.ts Eight GRID license checks across source and build outputs
-  grid-scripts.test.ts Backtest & exporter verification + live corpus benchmark cross-check (18 tests)
+  grid-scripts.test.ts Backtest & exporter verification + live corpus benchmark cross-check (19 tests)
   data/champions.ts    71 champions + synergy/counter pairs
   data/presets.ts      Synthetic team profiles and series presets
   state.ts             React state + localStorage persistence, ?demo=mid, opening ?s= links
   components/          Side columns, series bar, champion pool, workbench, branch comparator, cliff matrix,
                        match-log dialog and DATA-DRIVEN badge, share and report buttons, the download
                        helper, link and conflict notices, charts, stage sheet
-  components/sheet.test.ts  Server render of the stage sheet (2 tests)
+  components/sheet.test.ts  Server render of the stage sheet (7 tests)
   components/export.test.ts Report download and both Export buttons (3 tests)
-  components/coach.test.ts  Server render of the Draft Coach cards & pool-cost badges (8 tests)
-  components/scout.test.ts  Scout tab and stage sheet before and after a match-log import (3 tests)
+  components/coach.test.ts  Server render of the Draft Coach cards & pool-cost badges (11 tests)
+  components/scout.test.ts  Scout tab and stage sheet before and after a match-log import (6 tests)
   licenses.test.ts     The shipped license bundle against node_modules/ (3 tests)
   styles/              Broadcast desk CSS + print sheet CSS
 scripts/
+  draftbook-mcp.mjs     Standalone Junie MCP server built from src/mcp/server.ts
   grid-lol-backtest.mjs  Opt-in local GRID LoL chronological walk-forward backtest (reads $STL_DATA_DIR/meta/)
   export-grid-team.mjs   Opt-in local GRID team profile exporter to gitignored .cache/ for Import Match Log
 ```
@@ -255,7 +279,8 @@ Requires Node 20+.
 npm install
 npm run dev          # local dev server
 npm run typecheck    # tsc --noEmit, strict
-npm test             # Vitest (301 tests with STL_DATA_DIR; 296 run offline)
+npm run build:mcp    # rebuild the Node stdio bundle with esbuild
+npm test             # Vitest, 335 offline or 340 with STL_DATA_DIR
 npm run build        # typecheck + production build to dist/
 npm run build:pages  # GitHub Pages bundle to docs/ (relative base, .nojekyll)
 
@@ -270,7 +295,7 @@ Stack: Vite 6, React 19, TypeScript (strict), lucide-react, Vitest 4. Fonts (Bar
 
 ## JetBrains setup
 
-WebStorm / IntelliJ run configurations (Dev Server, Run Tests, Build Pages) are in `.idea/runConfigurations/`, and Junie project guidelines are in `.junie/guidelines.md`. See [`AI_SHOWCASE.md`](AI_SHOWCASE.md) and [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md).
+WebStorm / IntelliJ run configurations (Dev Server, Run Tests, Build Pages, DRAFTBOOK MCP Server) are in `.idea/runConfigurations/`, and Junie project guidelines are in `.junie/guidelines.md`. See [`AI_SHOWCASE.md`](AI_SHOWCASE.md) and [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md).
 
 ## License
 

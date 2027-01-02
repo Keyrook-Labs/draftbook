@@ -627,6 +627,26 @@ vs Burn Tomorrow") for every candidate recommendation and every branch pair:
   comfort picks visibly collapses `H` (e.g. `H 23→18` on the coach card, or
   `ΔH C9 0 · APX +6` in **Branches & Plan**).
 
+### MCP forecasts in v3.13.0
+
+The ban sheet follows the selected team into the next draft with available bans.
+For each phase, it ranks denials at that team’s first remaining ban slot using
+the pinch value in §3. The baseline advances every intervening slot with the
+coach’s #1 move. Phase 2 starts from this baseline, independently of which
+Phase 1 candidate the coach inspects.
+
+For a proposed ban, `deltaH = H(after) − H(before)` uses the opponent’s open
+Signature and Comfort picks at that slot. A flex ban removes that champion
+from each affected pool. The Tier-1 cliff delta compares opening supply for
+the target role after replaying the forced ban against the baseline forecast.
+It is zero for the ban’s own game because that game has already opened.
+Different subsequent picks can change later supply.
+
+Branch comparison quotes the immediate Blue composite edge and each Blue
+minus Red objective score after the proposed lock. All shifts are B minus A.
+The G4/G5 comfort counts and entropy use separate #1 continuations of each
+branch and count locks going into the indicated game.
+
 ## 21. Real GRID LoL Walk-Forward Backtest (v3.1)
 
 `scripts/grid-lol-backtest.mjs` evaluates DRAFTBOOK's Empirical-Bayes comfort

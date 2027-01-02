@@ -1,20 +1,20 @@
 /**
  * Zero-dependency JSON-RPC 2.0 stdio MCP Server for DRAFTBOOK.
- * Exposes Hard/Soft Fearless draft recommendations, 2-ply counter-reply trees,
- * G1→G5 Tier-1 cliff forecasts, and the 745-series GRID walk-forward Proof
- * directly to JetBrains Junie & WebStorm AI Assistant.
+ * Each call starts from the same synthetic G3 BP4 position as ?demo=mid.
+ * The GRID tool reads only the aggregate Proof snapshot.
  */
 import * as readline from 'node:readline';
 import { BACKTEST_PROOF } from '../data/backtestProof';
 import { CHAMPIONS, champ } from '../data/champions';
 import { demoMidSeries } from '../data/presets';
+import { banSheet, compareLocks, stageBrief } from './coaching';
 import { forecastCliff } from '../engine/cliff';
 import { canAct, currentStep, teamOnSide } from '../engine/draft';
 import { counterReplyTree } from '../engine/lookahead';
 import { draftEdgeTrajectory, evaluate, recommend } from '../engine/macro';
 
 export const PROTOCOL_VERSION = '2024-11-05';
-export const SERVER_INFO = { name: 'draftbook-mcp', version: '3.12.0' };
+export const SERVER_INFO = { name: 'draftbook-mcp', version: '3.13.0' };
 
 export const TOOLS = [
   {
@@ -54,6 +54,39 @@ export const TOOLS = [
     description: 'Replay locked picks in the active game sequentially to return pick-by-pick composite edge trajectory and the exact Draft Turning Point.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
+  {
+    name: 'draftbook_ban_sheet',
+    description: 'Rank legal pinch bans per phase at the next ban turns for the selected team. Includes comfort depth, entropy change and projected Tier-1 supply.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        limit: { type: 'integer', minimum: 1, maximum: 8, default: 5, description: 'Maximum targets per phase.' },
+        side: { type: 'string', enum: ['blue', 'red'], description: 'Current side of the banning team. Defaults to the team on the clock.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'draftbook_compare_branches',
+    description: 'Compare two legal locks at the current slot. Deltas are B minus A. Project remaining slots with the top recommendation for G4/G5 comfort fallout.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        champA: { type: 'string', description: 'Champion ID or display name. Defaults to #1.' },
+        champB: { type: 'string', description: 'Champion ID or display name. Defaults to #2.' },
+      },
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'draftbook_stage_brief',
+    description: 'Return paste-ready Discord Markdown with the active call, Turning Point, objective windows, pinch ban and Fearless alerts.',
+    inputSchema: {
+      type: 'object',
+      properties: { maxChars: { type: 'integer', minimum: 500, maximum: 2000, default: 1900 } },
+      additionalProperties: false,
+    },
+  },
 ];
 
 const normalize = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -63,6 +96,15 @@ export function resolveChampion(input: string): string | null {
   const key = normalize(input);
   if (!key) return null;
   return CHAMPIONS.find((c) => c.id === key || normalize(c.name) === key)?.id ?? null;
+}
+
+function integerArg(args: Record<string, unknown>, key: string, min: number, max: number, fallback: number) {
+  const value = args[key];
+  if (value === undefined) return fallback;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${key} must be an integer from ${min} to ${max}.`);
+  }
+  return value;
 }
 
 export function executeTool(name: string, args: Record<string, unknown> = {}): unknown {
@@ -138,6 +180,28 @@ export function executeTool(name: string, args: Record<string, unknown> = {}): u
     };
   }
 
+  if (name === 'draftbook_ban_sheet') {
+    const side = args.side === undefined ? currentStep(series.games[series.active])?.side : args.side;
+    if (side !== 'blue' && side !== 'red') throw new Error('side must be blue or red.');
+    return banSheet(series, side, integerArg(args, 'limit', 1, 8, 5));
+  }
+
+  if (name === 'draftbook_compare_branches') {
+    const recs = recommend(series, 2);
+    const candidate = (key: 'champA' | 'champB', rank: number) => {
+      const input = args[key] === undefined ? recs[rank]?.champ : args[key];
+      if (typeof input !== 'string' || !input.trim()) throw new Error(`${key} must be a champion ID or display name.`);
+      const id = resolveChampion(input);
+      if (!id) throw new Error(`Unknown champion "${input}".`);
+      return id;
+    };
+    return compareLocks(series, candidate('champA', 0), candidate('champB', 1));
+  }
+
+  if (name === 'draftbook_stage_brief') {
+    return stageBrief(series, integerArg(args, 'maxChars', 500, 2000, 1900));
+  }
+
   throw new Error(`Unknown MCP tool: ${name}`);
 }
 
@@ -177,7 +241,7 @@ export function handleMcpRequest(msg: unknown): Record<string, unknown> | null {
       return {
         jsonrpc: '2.0',
         id,
-        result: { content: [{ type: 'text', text: JSON.stringify(data, null, 2) }], isError: false },
+        result: { content: [{ type: 'text', text: typeof data === 'string' ? data : JSON.stringify(data, null, 2) }], isError: false },
       };
     } catch (err) {
       return {

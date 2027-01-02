@@ -1,25 +1,38 @@
 # How AI helped DRAFTBOOK turn a hunch into a draft plan
 
-**DRAFTBOOK v3.12.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL) · $1,000 Best AI-Powered Workflow Story**
+**DRAFTBOOK v3.13.0 · Cloud9 × JetBrains Sky’s the Limit · Category 2 (LoL) · $1,000 Best AI-Powered Workflow Story**
 
 At Game 3 BP1, a coach has seconds to weigh a strong pick against two likely replies and the comfort picks it will cost in Game 4. Our first answer was a line of forecast text. In v3.3, the coach can open **2-Ply Tree**, choose either reply, see the next legal Cloud9 answer, and fork that exact line into **Branches & Plan**. Fork the other reply and the two plans can be compared side by side. The live draft stays on the board.
 
 The work was a series of small AI-assisted changes reviewed through shared WebStorm run configurations, Junie guidelines, and reproducible tests. This is DRAFTBOOK’s case study for the $1,000 Best AI-Powered Workflow Story bonus. [December 29 “Tell Your AI Story” announcement](https://cloud9.devpost.com/updates/47942-tell-your-ai-story)
+
+## Wave 32 · A coaching question Junie can check
+
+**“Why take Renekton at BP4 if Kindred gives us the better draft edge? What do we ban next?”** This question is reproducible in WebStorm with the [Junie MCP configuration](.junie/mcp/mcp.json). Each tool call starts from the same synthetic [G3 BP4 position](https://keyrook-labs.github.io/draftbook/?demo=mid). The model can explain the decision while the local TypeScript engine checks legality and calculates the numbers.
+
+1. **Check the disagreement.** `draftbook_recommend_next` ranks Renekton first at +24, including a −6 future comfort cost. `draftbook_compare_branches` locks Renekton and Kindred separately. Kindred improves Blue’s immediate composite edge by **2.5** and the late spike by **9**, but drops the early spike by **4**. The projected C9 TOP pool entering G4 retains one comfort pick with Kindred and none with Renekton.
+2. **Rehearse the response.** `draftbook_2ply_tree` follows BP4 through the allied BP5 and enemy RP5. `draftbook_edge_trajectory` identifies **RP2 Aurora −8.1** as the earlier turning point. The same chart is visible in Branches & Plan.
+3. **Check whose turn it is.** `draftbook_fearless_cliff` flags G4 support supply under Hard Fearless. G3 bans are over and C9 swaps to Red. `draftbook_ban_sheet` follows the forecast to G4 RB1 and RB4. At RB1, banning Azir leaves the opponent with Hwei as its sole MID comfort option and reduces normalized pool entropy by five points. That ban expires after G4.
+4. **Hand off the call.** `draftbook_stage_brief` with `maxChars: 500` keeps the lock, turning point, objectives, pinch ban and pool warnings together. `draftbook_grid_proof` supplies a separate aggregate check on held-out pick prediction. The 65.8% Hit@5 result measures the backtest across 745 series. It gives no win probability for either branch.
+
+**How to verify it.** Run `npm run build:mcp` and `npm test -- src/mcp/server.test.ts`. The [25 MCP tests](src/mcp/server.test.ts) start the actual Node bundle and compare all eight replies with the TypeScript server. One stream sends malformed JSON, null parameters and a locked K'Sante request before a legal Lee Sin comparison and a short brief. This checks that an error leaves the next call usable.
+
+The v3.13.0 run covered **16 test files**. **335 tests passed offline** with five corpus checks skipped. **340/340 passed with local GRID data**, including all **8 license guards**. The checks include the standalone MCP bundle and both site builds. Chrome reported `scrollHeight === 800` at 1280×800, and the printed sheet occupied one landscape A4 page.
 
 ## JetBrains Tool Matrix & Verification Pipeline
 
 | JetBrains Tool | Committed Evidence in Repo | Role in DRAFTBOOK |
 | --- | --- | --- |
 | **WebStorm / IntelliJ IDEA** | [`.idea/runConfigurations/`](.idea/runConfigurations/) (`Dev_Server`, `Run_Tests`, `Build_Pages`, `DRAFTBOOK_MCP_Server`) + [`.idea/inspectionProfiles/Project_Default.xml`](.idea/inspectionProfiles/Project_Default.xml) | Strict TypeScript type checking, unused-symbol inspections, Vitest gutter runners, MCP launch config, and one-click GitHub Pages verification. |
-| **Junie (AI Coding Agent) & MCP Server** | [`.junie/guidelines.md`](.junie/guidelines.md) + [`.junie/mcp/mcp.json`](.junie/mcp/mcp.json) + [`scripts/draftbook-mcp.mjs`](scripts/draftbook-mcp.mjs) | Enforced pure deterministic draft/lookahead math (`<5ms p95`), strict `1280×800` zero-scroll layout, 8 GRID license guards, and exposes **5 live Fearless coaching MCP tools** (`draftbook_recommend_next`, `draftbook_2ply_tree`, `draftbook_fearless_cliff`, `draftbook_grid_proof`, `draftbook_edge_trajectory`) directly to JetBrains Junie. |
-| **JetBrains Air** | [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md) | Parallelized pure engine/lookahead streams against desk UI & A4 Stage Sheet streams, merging only behind `314/314` Vitest specs and `1280×800` Chrome verification. |
+| **Junie (AI Coding Agent) & MCP Server** | [`.junie/guidelines.md`](.junie/guidelines.md) + [`.junie/mcp/mcp.json`](.junie/mcp/mcp.json) + [`scripts/draftbook-mcp.mjs`](scripts/draftbook-mcp.mjs) | Eight local coaching tools share the desk engine. Junie launches the standalone bundle over stdio. |
+| **JetBrains Air** | [`docs_dev/JETBRAINS_AI_WORKFLOW.md`](docs_dev/JETBRAINS_AI_WORKFLOW.md) | Reproducible worktree setup for engine, desk and verification tasks. |
 
 ```mermaid
 flowchart LR
-  J["Junie (.junie/guidelines.md + 5-Tool MCP)"] --> A["JetBrains Air Parallel Streams"]
+  J["Junie (.junie/guidelines.md + 8-tool MCP)"] --> A["JetBrains Air Parallel Streams"]
   A --> E["Pure Draft, 2-Ply & Trajectory Engine (<1.2ms p95)"]
   A --> U["1280×800 Zero-Scroll Desk UI & A4 Stage Sheet"]
-  E --> V["314/314 Vitest + 745-Series GRID Backtest + 8 License Guards"]
+  E --> V["340/340 Vitest with GRID including 8 license checks"]
   U --> V
   V --> P["Zero-Scroll 1280×800 Chrome QA & Static Pages Bundle"]
 ```
@@ -83,10 +96,9 @@ These are replayable versions of the implementation briefs. Wave 14’s request 
 - Compare branches shows AD, AP, and true damage in side-by-side stacks, Early/Mid/Late spike shifts on a shared zero line, and scouted pool depth as pips with the exact count. Gold marks one pick left and crimson marks zero.
 - The updated 1280×800 screenshots show the [branch comparison](docs_dev/screenshot-branches.png) and the [A4 Stage Sheet](docs_dev/screenshot-sheet.png) with the 2-Ply Counter-Reply and a saved branch’s Fearless Domino.
 
-## Waves 20–23 (v3.9.0–v3.12.0) · 5-Tool Junie MCP Server, G1→G5 Cliff Trajectory & Visual Math Catch
+## Waves 20–23 · How visual review caught a scoring error
 
-- **5-Tool Zero-Dependency Junie MCP Server (`.junie/mcp/mcp.json` → `scripts/draftbook-mcp.mjs`):** Bundled `draftbook_recommend_next`, `draftbook_2ply_tree`, `draftbook_fearless_cliff`, `draftbook_grid_proof`, and **`draftbook_edge_trajectory`** into a single `59.7 KB` standalone Node ESM binary tested in [server.test.ts](src/mcp/server.test.ts).
 - **Hard vs Soft Fearless G1→G5 Supply Trajectory SVG (`v3.9.0`):** Inline dual-curve sparkline (`Hard 42→8` vs `Soft 42→21` + crimson first-cliff dot) inside Tier-1 Cliff ([screenshot-cliff-v39.png](docs_dev/screenshot-cliff-v39.png)), holding strict `scrollHeight === 800`.
-- **Visual QA catch on Pick-by-Pick Draft Edge Trajectory (`v3.11.0–v3.12.0`):** The first `draftEdgeTrajectory()` pass passed unit tests, but visually inspecting the `1280×800` screenshots immediately revealed a spurious **`TP BP1 Alistar +65.3`** spike caused by subtracting an empty Red roster (`0.0`) from Blue's first pick (`65.3`). Normalizing `BP1` against neutral meta baseline `60` and scoring turning points once both sides are on the board turned the curve into a true LCK/LCS momentum swing (**`TP RP2 Aurora -8.1`**) with hover tooltips on every pick dot. Follow-up MCP & UI verification hardened JSON-RPC `params: null` / `-32700` parse errors, display-name resolution (`"Lee Sin"`, `"K'Sante"`), `fromJSON` full profile validation, flex role-swap preservation in `draftEdgeTrajectory`, and broadcast lead-card clarity at `1280×800` (`314/314` offline Vitest / `319/319` full GRID corpus PASS, strict `scrollHeight === 800`).
+- **Visual QA catch on Pick-by-Pick Draft Edge Trajectory (`v3.11.0–v3.12.0`):** The first `draftEdgeTrajectory()` pass passed unit tests, but visually inspecting the `1280×800` screenshots immediately revealed a spurious **`TP BP1 Alistar +65.3`** spike caused by subtracting an empty Red roster (`0.0`) from Blue's first pick (`65.3`). Normalizing `BP1` against neutral meta baseline `60` and scoring turning points once both sides are on the board turned the curve into a true LCK/LCS momentum swing (**`TP RP2 Aurora -8.1`**) with hover tooltips on every pick dot. Follow-up MCP & UI verification hardened JSON-RPC `params: null` / `-32700` parse errors, display-name resolution (`"Lee Sin"`, `"K'Sante"`), `fromJSON` full profile validation, flex role-swap preservation in `draftEdgeTrajectory`, and broadcast lead-card clarity at `1280×800`.
 
 ![DRAFTBOOK v3.12.0 Branches & Plan at exact 1280×800 showing Edge Swing trajectory and TP RP2 Aurora -8.1](docs_dev/screenshot-plan-v311.png)

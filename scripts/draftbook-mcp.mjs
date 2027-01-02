@@ -421,6 +421,7 @@ function isComplete(game) {
   return game.actions.length >= DRAFT_LENGTH;
 }
 var other = (t) => t === "home" ? "away" : "home";
+var otherSide = (s) => s === "blue" ? "red" : "blue";
 function teamOnSide(game, side) {
   return side === "blue" ? game.blueTeam : other(game.blueTeam);
 }
@@ -443,6 +444,17 @@ function gamePicks(game) {
     if (s.kind === "pick") out[s.side].push(id);
   });
   return out;
+}
+function gameBans(game) {
+  const out = { blue: [], red: [] };
+  game.actions.forEach((id, i) => {
+    const s = DRAFT_SEQUENCE[i];
+    if (s.kind === "ban") out[s.side].push(id);
+  });
+  return out;
+}
+function picksByTeam(game, team) {
+  return gamePicks(game)[sideOfTeam(game, team)];
 }
 function fearlessLocks(series, gi, team) {
   const out = /* @__PURE__ */ new Map();
@@ -543,6 +555,27 @@ function setWinner(series, gi, winner) {
   if (winner && !isComplete(g)) throw new DraftError("Finish the draft before recording a result");
   return withGame(series, gi, (x) => ({ ...x, winner }));
 }
+function seriesScore(series) {
+  const s = { home: 0, away: 0 };
+  for (const g of series.games) if (g.winner) s[g.winner]++;
+  return s;
+}
+var MAX_BRANCHES = 4;
+function saveBranch(series, label) {
+  if (series.branches.length >= MAX_BRANCHES) throw new DraftError(`Up to ${MAX_BRANCHES} branches can be saved`);
+  const g = activeGame(series);
+  const next = series.branches.reduce((m, b) => Math.max(m, Number(b.id.replace(/\D/g, "")) || 0), 0) + 1;
+  const branch = {
+    id: `br-${next}`,
+    label: label.trim() || `Branch ${String.fromCharCode(64 + next)}`,
+    game: g.n,
+    blueTeam: g.blueTeam,
+    actions: [...g.actions],
+    roles: { blue: { ...g.roles.blue }, red: { ...g.roles.red } },
+    ...rolesBeforeField(g.rolesBefore)
+  };
+  return { ...series, branches: [...series.branches, branch] };
+}
 function createSeries(init) {
   const first = init.firstBlue ?? "home";
   const games = [];
@@ -603,6 +636,31 @@ function damageSplit(ids) {
   if (ids.length >= 3 && physical <= 25) flag = "full-ap";
   return { physical, magic: 100 - physical, flag };
 }
+function toPercents(shares) {
+  const exact = shares.map((s) => s * 100);
+  const out = exact.map((v) => Math.floor(v + 1e-9));
+  const order = exact.map((v, i) => [v - out[i], i]).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
+  const missing = 100 - out.reduce((a, b) => a + b, 0);
+  for (let k = 0; k < missing; k++) out[order[k][1]]++;
+  return out;
+}
+function damageProfile(ids) {
+  if (ids.length === 0) return null;
+  let w = 0;
+  let ad = 0;
+  let ap = 0;
+  let td = 0;
+  for (const id of ids) {
+    const c = champ(id);
+    const k = damageWeight(c);
+    w += k;
+    ad += k * (1 - c.trueShare) * physShare(c);
+    ap += k * (1 - c.trueShare) * (1 - physShare(c));
+    td += k * c.trueShare;
+  }
+  const [a, b, t] = toPercents([ad / w, ap / w, td / w]);
+  return { ad: a, ap: b, trueDmg: t };
+}
 function spikeCurve(ids) {
   if (ids.length === 0) return null;
   const sum = { early: 0, mid: 0, late: 0 };
@@ -615,6 +673,21 @@ function spikeCurve(ids) {
   const n = ids.length;
   return { early: round1(sum.early / n), mid: round1(sum.mid / n), late: round1(sum.late / n) };
 }
+function powerWindow(mine, theirs) {
+  if (!mine) return null;
+  const phases = ["early", "mid", "late"];
+  const margin = (p) => mine[p] - (theirs ? theirs[p] : 0);
+  const phase = phases.reduce((best, p) => margin(p) > margin(best) ? p : best);
+  if (!theirs) return { phase, lead: null };
+  const lead = Math.round(margin(phase));
+  return lead >= 1 ? { phase, lead } : null;
+}
+var OBJECTIVES = [
+  { axis: "grubs", label: "Voidgrubs", clock: "8:00 \xB7 set 7:45", row: "Grubs 8:00 \xB7 set 7:45", name: "Voidgrubs (8:00, setup 7:45)" },
+  { axis: "drake", label: "2-Drake", clock: "Herald 15:00", row: "2-Drake \xB7 Herald 15:00", name: "2-Drake / Rift Herald (15:00)" },
+  { axis: "siege", label: "Baron siege", clock: "20:00+", row: "Baron 20:00+", name: "Baron Siege (20:00+)" },
+  { axis: "sideLane", label: "Side lane", clock: "1-3-1", row: "Side 1-3-1", name: "Side-lane 1-3-1" }
+];
 var GRUB_W = { TOP: 1, JGL: 1.4, MID: 1, BOT: 0.5, SUP: 0.6 };
 var DRAKE_W = { TOP: 0.4, JGL: 1.2, MID: 0.8, BOT: 1.2, SUP: 1 };
 function tagCount(ids, tag) {
@@ -912,6 +985,32 @@ function recommend(series, limit = 5) {
   for (const r of ranked) r.reasons.sort((a, b) => Math.abs(b.value) - Math.abs(a.value));
   return ranked;
 }
+function pinchBanTargets(series, target, limit = 6, gi = series.active) {
+  const g = series.games[gi];
+  const used = new Set(g.actions);
+  const locks = fearlessLocks(series, gi, target);
+  const pools = poolStatus(series, target, gi);
+  const roles = g.roles[sideOfTeam(g, target)];
+  return CHAMPIONS.filter((c) => !used.has(c.id) && !locks.has(c.id)).map((c) => {
+    const p = pinchInPools(pools, roles, c.id);
+    const metaBonus = c.tier === 1 ? 0.15 : c.tier === 2 ? 0.05 : 0;
+    return { champ: c.id, value: round1((p.value + (p.value > 0 ? metaBonus : 0)) * 40), reasons: p.reasons };
+  }).filter((x) => x.value > 0).sort((a, b) => b.value - a.value || a.champ.localeCompare(b.champ)).slice(0, limit);
+}
+function pinchWatch(series, target = "away", limit = 2, gi = series.active) {
+  const g = series.games[gi];
+  const bansLeft = DRAFT_SEQUENCE.slice(g.actions.length).some((s) => s.kind === "ban" && teamOnSide(g, s.side) !== target);
+  const horizon = bansLeft ? "live" : gi + 1 < series.format ? "next" : "final";
+  const game = horizon === "next" ? g.n + 1 : g.n;
+  if (horizon === "final") return { horizon, game, alerts: [] };
+  const filled = g.roles[sideOfTeam(g, target)];
+  const lockedLater = locksAfter(series, gi, target, []);
+  const alerts = poolStatus(series, target, gi).filter((rp) => horizon === "next" || !filled[rp.role]).map((rp) => {
+    const left = rp.entries.filter((e) => horizon === "live" ? e.state === "open" : !lockedLater.has(e.champ));
+    return { role: rp.role, player: rp.player, left: left.map((e) => e.champ), best: left.length ? TIER_W[left[0].tier] : 0 };
+  }).sort((a, b) => a.left.length - b.left.length || b.best - a.best || ROLES.indexOf(a.role) - ROLES.indexOf(b.role)).slice(0, limit).map(({ role, player: player2, left }) => ({ role, player: player2, left }));
+  return { horizon, game, alerts };
+}
 function recommendNextSlot(series) {
   const g = activeGame(series);
   const step = currentStep(g);
@@ -930,6 +1029,16 @@ function autoFill(series, steps = Infinity) {
   let s = series;
   for (let i = 0; i < steps && currentStep(activeGame(s)); i++) s = autoStep(s);
   return s;
+}
+function locksAfter(series, gi, team, extra) {
+  const out = new Set(fearlessLocks(series, gi, team).keys());
+  if (series.mode === "standard") return out;
+  const g = series.games[gi];
+  const p = gamePicks(g);
+  const sides = series.mode === "hard" ? ["blue", "red"] : [sideOfTeam(g, team)];
+  for (const s of sides) for (const id of p[s]) out.add(id);
+  for (const id of extra) out.add(id);
+  return out;
 }
 
 // src/data/presets.ts
@@ -1116,6 +1225,254 @@ function demoMidSeries() {
   return autoFill(apexSeries(), DEMO_MID_STEPS);
 }
 
+// src/engine/branchDiff.ts
+var TEAMS = ["home", "away"];
+var round12 = (n) => Math.round(n * 10) / 10 || 0;
+function asGame(b) {
+  return { n: b.game, blueTeam: b.blueTeam, actions: b.actions, roles: b.roles, winner: null };
+}
+function readBranch(branch, ctx) {
+  const game = asGame(branch);
+  const picks = gamePicks(game);
+  const evals = {
+    blue: evaluateSide(picks.blue, game.roles.blue, "blue", teamOnSide(game, "blue")),
+    red: evaluateSide(picks.red, game.roles.red, "red", teamOnSide(game, "red"))
+  };
+  const carriesTo = ctx.mode !== "standard" && branch.game < ctx.format ? branch.game + 1 : null;
+  const burns = carriesTo ? TEAMS.flatMap((by) => picksByTeam(game, by).map((id) => ({ champ: id, by }))) : [];
+  return { game, evals, blueEdge: evals.blue.composite - evals.red.composite, carriesTo, burns };
+}
+function teamDiff(team, a, b) {
+  const read = (r) => {
+    const side = sideOfTeam(r.game, team);
+    const mine = r.evals[side];
+    return { damage: damageProfile(mine.picks), curve: mine.curve, peak: powerWindow(mine.curve, r.evals[otherSide(side)].curve) };
+  };
+  const x = read(a);
+  const y = read(b);
+  return {
+    team,
+    damage: {
+      a: x.damage,
+      b: y.damage,
+      delta: x.damage && y.damage ? { ad: y.damage.ad - x.damage.ad, ap: y.damage.ap - x.damage.ap, trueDmg: y.damage.trueDmg - x.damage.trueDmg } : null
+    },
+    spikes: {
+      a: x.curve,
+      b: y.curve,
+      delta: x.curve && y.curve ? { early: round12(y.curve.early - x.curve.early), mid: round12(y.curve.mid - x.curve.mid), late: round12(y.curve.late - x.curve.late) } : null
+    },
+    peak: { a: x.peak, b: y.peak }
+  };
+}
+function compareBranches(branchA, branchB, scoutProfile, ctx) {
+  const a = readBranch(branchA, ctx);
+  const b = readBranch(branchB, ctx);
+  const perspective = teamOnSide(a.game, "blue");
+  const edgeFor = (r) => round12(teamOnSide(r.game, "blue") === perspective ? r.blueEdge : -r.blueEdge);
+  const line = (branch, r) => ({
+    id: branch.id,
+    label: branch.label,
+    game: branch.game,
+    step: branch.actions.length,
+    blueTeam: branch.blueTeam,
+    edge: edgeFor(r),
+    carriesTo: r.carriesTo
+  });
+  const picks = TEAMS.flatMap(
+    (team) => ROLES.map((role) => ({
+      team,
+      role,
+      a: branchA.roles[sideOfTeam(a.game, team)][role] ?? null,
+      b: branchB.roles[sideOfTeam(b.game, team)][role] ?? null
+    }))
+  );
+  const bansOf = (r) => [...gameBans(r.game).blue, ...gameBans(r.game).red];
+  const bansA = bansOf(a);
+  const bansB = bansOf(b);
+  const burnKey = (x) => ctx.mode === "soft" ? `${x.by}:${x.champ}` : x.champ;
+  const keysA = new Set(a.burns.map(burnKey));
+  const keysB = new Set(b.burns.map(burnKey));
+  const onlyA = a.burns.filter((x) => !keysB.has(burnKey(x)));
+  const onlyB = b.burns.filter((x) => !keysA.has(burnKey(x)));
+  const pools = TEAMS.flatMap((team) => {
+    const roster = (team === "home" ? ctx.home : scoutProfile).roster;
+    return ROLES.flatMap((role) => {
+      const player2 = roster.find((p) => p.role === role);
+      if (!player2) return [];
+      const count = (branch, r) => {
+        const locked = fearlessLocks(ctx, branch.game - 1, team);
+        const burned = new Set(r.burns.filter((x) => ctx.mode === "hard" || x.by === team).map((x) => x.champ));
+        const open = player2.pool.filter((e) => !locked.has(e.champ));
+        return { before: open.length, after: open.filter((e) => !burned.has(e.champ)).length };
+      };
+      return [{ team, role, player: player2.handle, a: count(branchA, a), b: count(branchB, b) }];
+    });
+  });
+  return {
+    identical: branchA.game === branchB.game && branchA.blueTeam === branchB.blueTeam && branchA.actions.join() === branchB.actions.join() && picks.every((p) => p.a === p.b),
+    sameStep: branchA.actions.length === branchB.actions.length,
+    perspective,
+    a: line(branchA, a),
+    b: line(branchB, b),
+    edgeDelta: round12(edgeFor(b) - edgeFor(a)),
+    picks,
+    bans: { onlyA: bansA.filter((id) => !bansB.includes(id)), onlyB: bansB.filter((id) => !bansA.includes(id)) },
+    teams: TEAMS.map((team) => teamDiff(team, a, b)),
+    burns: { onlyA, onlyB, shared: a.burns.length - onlyA.length },
+    pools
+  };
+}
+function sameDraft(b, g) {
+  return b.game === g.n && b.blueTeam === g.blueTeam && b.actions.join() === g.actions.join() && ROLES.every((r) => b.roles.blue[r] === g.roles.blue[r] && b.roles.red[r] === g.roles.red[r]);
+}
+function saveLineBranch(series, line, label) {
+  const existing = series.branches.find((b) => sameDraft(b, activeGame(line)));
+  if (existing) return { series, id: existing.id };
+  const { branches } = saveBranch({ ...line, branches: series.branches }, label);
+  return { series: { ...series, branches }, id: branches[branches.length - 1].id };
+}
+
+// src/engine/fearlessDomino.ts
+function poolShift(profile, before, after) {
+  const burned = [];
+  const shifts = ROLES.map((role) => {
+    const pool = profile.roster.find((player2) => player2.role === role)?.pool ?? [];
+    const core = new Set(pool.filter((entry) => entry.tier !== "Pocket" && CHAMPION_MAP.get(entry.champ)?.tier === 1).map((entry) => entry.champ));
+    let beforeComfort = 0;
+    let afterComfort = 0;
+    for (const champion of core) {
+      if (!after.has(champion)) afterComfort++;
+      if (before.has(champion)) continue;
+      beforeComfort++;
+      if (after.has(champion)) burned.push({ champion, role });
+    }
+    return {
+      role,
+      beforeComfort,
+      afterComfort,
+      status: afterComfort <= 1 ? "CRITICAL" : afterComfort === 2 ? "TIGHT" : "SAFE",
+      newlyCritical: beforeComfort > 1 && afterComfort <= 1
+    };
+  });
+  return { burned, shifts };
+}
+function projectFearlessDomino(series, candidatePicks, options = {}) {
+  const game = options.game ?? series.games[series.active].n;
+  const gi = series.games.findIndex((draft) => draft.n === game);
+  const hardBo5 = series.mode === "hard" && series.format === 5;
+  const nextGame = hardBo5 && gi >= 0 ? series.games[gi + 1]?.n ?? null : null;
+  const prior = new Set(hardBo5 ? fearlessLocks(series, gi, "home").keys() : []);
+  const before = new Set(prior);
+  if (nextGame !== null) {
+    const { blue, red } = gamePicks(series.games[gi]);
+    for (const id of [...blue, ...red]) before.add(id);
+  }
+  const after = nextGame === null ? before : /* @__PURE__ */ new Set([...options.replaceGamePicks ? prior : before, ...candidatePicks.filter(isChampion)]);
+  const enemy = poolShift(series.away, before, after);
+  const ally = poolShift(series.home, before, after);
+  const teams = [{ tag: series.away.tag, ...enemy }, { tag: series.home.tag, ...ally }];
+  const critical = teams.flatMap(({ tag, shifts }) => shifts.filter((r) => r.newlyCritical).map((r) => `${tag} ${r.role} ${r.afterComfort}`));
+  const lead = teams.find((team) => team.shifts.some((r) => r.newlyCritical));
+  const cliff = lead?.shifts.filter((r) => r.newlyCritical).sort((a, b) => a.afterComfort - b.afterComfort)[0];
+  const burn = lead?.burned.find((pick) => pick.role === cliff?.role) ?? enemy.burned[0] ?? ally.burned[0];
+  const scope = !hardBo5 ? "Hard Fearless Bo5 only" : gi < 0 ? `G${game} is outside this series` : `G${game} is the final game`;
+  const title = `G${nextGame} DOMINO`;
+  const headline = nextGame === null ? scope : [title, lead && cliff && `${lead.tag} ${cliff.role} \u2192 CRITICAL (${cliff.afterComfort} left)`, burn ? `Burns ${champ(burn.champion).name}` : "No new Tier-1 comfort burns"].filter(Boolean).join(" \xB7 ");
+  const stagePacketNote = nextGame === null ? scope : [
+    `G${nextGame} \xB7 ${after.size} locked`,
+    burn ? teams.map(({ tag, burned }) => `${tag} \u2212${burned.length}`).join(" / ") : "No new comfort burns",
+    critical.length && `CRITICAL ${critical.join(", ")}`
+  ].filter(Boolean).join(" \xB7 ");
+  return {
+    nextGame,
+    totalLockedAfter: after.size,
+    headline,
+    stagePacketNote,
+    enemyComfortBurned: enemy.burned,
+    allyComfortBurned: ally.burned,
+    roleShifts: { enemy: enemy.shifts, ally: ally.shifts }
+  };
+}
+function projectBranchDomino(series, branch) {
+  const { blue, red } = gamePicks(branch);
+  return projectFearlessDomino(series, [...blue, ...red], { game: branch.game, replaceGamePicks: true });
+}
+
+// src/engine/brief.ts
+var DISCORD_LIMIT = 2e3;
+function discordSafe(text, max = 40) {
+  const flat = text.replace(/\s+/g, " ").trim();
+  const short = flat.length > max ? `${flat.slice(0, max - 1)}\u2026` : flat;
+  return short.replace(/[\\`*_~|[\]]/g, "\\$&").replace(/[@<]/g, "$&\u200B");
+}
+var SIDE = {
+  blue: { dot: "\u{1F535}", name: "Blue" },
+  red: { dot: "\u{1F534}", name: "Red" }
+};
+var PHASE = { early: "Early (\u22480\u201314m)", mid: "Mid (\u224814\u201326m)", late: "Late (\u224826m+)" };
+function formatDiscordBrief(series) {
+  const g = activeGame(series);
+  const step = currentStep(g);
+  const ev = evaluate(series);
+  const score = seriesScore(series);
+  const tag = (t) => discordSafe(teamProfile(series, t).tag, 8);
+  const locked = (t) => `${fearlessLocks(series, series.active, t).size}/${CHAMPIONS.length}`;
+  const names = (ids) => ids.map((id) => champ(id).name).join(", ");
+  const mode = series.mode === "hard" ? `**Hard Fearless** \xB7 **${locked("home")} locked**` : series.mode === "soft" ? `**Soft Fearless** \xB7 locked **${tag("home")} ${locked("home")}**, **${tag("away")} ${locked("away")}**` : `**Standard draft** \xB7 **${locked("home")} locked**`;
+  const clock = step ? `${step.label}: ${tag(teamOnSide(g, step.side))} to ${step.kind}` : "Draft locked 20/20";
+  const lines = [
+    `### ${discordSafe(series.title, 80)} \xB7 G${g.n} (Bo${series.format})`,
+    `${mode} \xB7 Series ${tag("home")} ${score.home}\u2013${score.away} ${tag("away")} \xB7 ${clock}`
+  ];
+  const bans = gameBans(g);
+  for (const side of ["blue", "red"]) {
+    const picks = ROLES.map((r) => {
+      const id = g.roles[side][r];
+      return `${r} ${id ? champ(id).name : "\u2014"}`;
+    });
+    lines.push(
+      `${SIDE[side].dot} **${SIDE[side].name} \xB7 ${discordSafe(teamProfile(series, teamOnSide(g, side)).name)}**`,
+      `> Picks: ${picks.join(" \xB7 ")}`,
+      `> Bans: ${names(bans[side]) || "\u2014"}`
+    );
+  }
+  const watch = pinchWatch(series, "away", 2);
+  const scope = watch.horizon === "live" ? `G${watch.game} bans` : watch.horizon === "next" ? `prep for G${watch.game}` : "no bans left in the series";
+  lines.push(`**Pinch-ban alerts \xB7 ${tag("away")} \xB7 ${scope}**`);
+  watch.alerts.forEach((a, i) => {
+    const pool = a.left.length ? `${a.left.length} left: ${names(a.left)}` : "pool empty, forced off-meta";
+    lines.push(`${i + 1}. ${a.role} (${discordSafe(a.player, 24)}) \xB7 ${pool}`);
+  });
+  const sides = [ev.blue, ev.red];
+  const damage = sides.map((s) => {
+    const d = damageProfile(s.picks);
+    return `${tag(s.team)} ${d ? `${d.ad}% / ${d.ap}% / ${d.trueDmg}%` : "no picks"}`;
+  });
+  lines.push("**Damage split (AD / AP / True)**", damage.join(" \xB7 "));
+  const windows = sides.map((s, i) => {
+    const w = powerWindow(s.curve, sides[1 - i].curve);
+    if (!s.curve) return `${tag(s.team)} no picks`;
+    if (!w) return `${tag(s.team)} no window`;
+    return `${tag(s.team)} ${PHASE[w.phase]}${w.lead === null ? " peak" : ` +${w.lead}`}`;
+  });
+  lines.push("**Power-spike window (game state)**", windows.join(" \xB7 "));
+  const footer = series.away.source ? `-# ${tag("away")} pools from imported ${discordSafe(series.away.source.label)} \xB7 other data synthetic` : "-# Synthetic scrim data \xB7 not official Riot or GRID stats";
+  if (series.branches.length > 0) {
+    const branchLines = ["**Saved branches \xB7 Fearless Domino**"];
+    for (const branch of series.branches.slice(0, 4)) {
+      const domino = projectBranchDomino(series, branch);
+      branchLines.push(`- ${discordSafe(branch.label, 32)} (G${branch.game}): ${domino.stagePacketNote}`);
+    }
+    const candidate = [...lines, ...branchLines, footer].join("\n");
+    if (candidate.length <= DISCORD_LIMIT) {
+      return candidate;
+    }
+  }
+  lines.push(footer);
+  return lines.join("\n");
+}
+
 // src/engine/cliff.ts
 var TIER1_BY_ROLE2 = ROLES.reduce(
   (acc, r) => ({ ...acc, [r]: CHAMPIONS.filter((c) => c.tier === 1 && c.roles.includes(r)).map((c) => c.id) }),
@@ -1212,6 +1569,225 @@ function forecastPoolCost(before, after) {
     home: cost(n - 1, "home"),
     away: cost(n - 1, "away")
   }));
+}
+
+// src/engine/poolSurvival.ts
+function survivalStatus(left) {
+  if (left >= 4) return "SAFE";
+  if (left === 3) return "WATCH";
+  return left === 2 ? "PINCH RISK" : "CRITICAL";
+}
+function survivors(series, profile, team, final) {
+  const gi = series.active;
+  const g = series.games[gi];
+  const locks = fearlessLocks(series, final ? gi : gi + 1, team);
+  const used = new Set(final ? g.actions : []);
+  const side = sideOfTeam(g, team);
+  return ROLES.map((role) => {
+    const player2 = profile.roster.find((p) => p.role === role);
+    const core = (player2?.pool ?? []).flatMap((e) => e.tier === "Pocket" ? [] : [{ ...e, tier: e.tier }]);
+    const left = core.filter((e) => !locks.has(e.champ) && !used.has(e.champ)).sort((a, b) => TIER_W[b.tier] - TIER_W[a.tier] || b.games - a.games || b.winRate - a.winRate || a.champ.localeCompare(b.champ)).map((e) => ({ champ: e.champ, tier: e.tier }));
+    return {
+      team,
+      role,
+      player: player2?.handle ?? `${profile.tag} ${ROLE_NAMES[role]}`,
+      left,
+      total: core.length,
+      status: survivalStatus(left.length),
+      picked: final ? g.roles[side][role] ?? null : null
+    };
+  });
+}
+function thinnest(rows) {
+  const best = (r) => r.left.length ? TIER_W[r.left[0].tier] : 0;
+  return rows.filter((r) => r.total > 0 && !r.picked).sort((a, b) => a.left.length - b.left.length || best(b) - best(a) || ROLES.indexOf(a.role) - ROLES.indexOf(b.role));
+}
+function banChoice(from, field) {
+  const value = (id) => field.reduce((sum, r) => {
+    const e = r.left.find((x) => x.champ === id);
+    return e ? sum + TIER_W[e.tier] * 2 / (r.left.length + 1) : sum;
+  }, 0);
+  return from.left.reduce((best, e) => value(e.champ) > value(best.champ) ? e : best).champ;
+}
+function coachCall(tag, game, target, ban) {
+  if (!target) return `SAFE \xB7 Every ${tag} role keeps 4+ sig/comfort picks for G${game}. No pinch ban needed yet.`;
+  const who = `${target.player} (${tag} ${target.role})`;
+  const n = target.left.length;
+  if (n === 0) {
+    const aim = ban ? ` Aim the pinch ban at ${ban.player}: ${champ(ban.champ).name}.` : "";
+    return `CRITICAL \xB7 ${who} has no sig/comfort pick left for G${game}.${aim}`;
+  }
+  const lead = `${target.status} \xB7 ${who} is down to ${n} sig/comfort pick${n === 1 ? "" : "s"} for G${game}:`;
+  if (!ban) return `${lead} bans are done, expect ${target.left.map((e) => champ(e.champ).name).join(" or ")} or off-meta.`;
+  const others = target.left.filter((e) => e.champ !== ban.champ);
+  const then = others.length === 0 ? " to force off-meta" : others.length === 1 ? `, leaving only ${champ(others[0].champ).name}` : `, leaving ${others.length}`;
+  return `${lead} pinch-ban ${champ(ban.champ).name}${then}.`;
+}
+function homeBansLeft(g) {
+  return DRAFT_SEQUENCE.slice(g.actions.length).some((s) => s.kind === "ban" && teamOnSide(g, s.side) === "home");
+}
+function analyzePoolSurvival(series, scoutProfile) {
+  const g = series.games[series.active];
+  const final = series.active + 1 >= series.format;
+  const game = final ? g.n : g.n + 1;
+  const home = survivors(series, series.home, "home", final);
+  const away = survivors(series, scoutProfile, "away", final);
+  const base = { game, horizon: final ? "final" : "next", home, away };
+  const quiet = (alert) => ({ ...base, target: null, pinchBan: null, guard: null, alert });
+  if (series.mode === "standard") return quiet("Standard draft: nothing carries over between games, so no pool runs out.");
+  const field = thinnest(away);
+  const ours = thinnest(home)[0];
+  const guard = ours && ours.left.length <= 2 ? ours : null;
+  if (!field.length) return { ...quiet(`${scoutProfile.tag} has no scouted role left to draft in G${game}.`), guard };
+  const target = field[0].status === "SAFE" ? null : field[0];
+  const canBan = !final || homeBansLeft(g);
+  const from = target && canBan ? field.find((r) => r.left.length > 0 && r.status !== "SAFE") : void 0;
+  const pinchBan = from ? { champ: banChoice(from, field), role: from.role, player: from.player } : null;
+  return { ...base, target, pinchBan, guard, alert: coachCall(scoutProfile.tag, game, target, pinchBan) };
+}
+
+// src/mcp/coaching.ts
+function* banTurns(series, actor) {
+  let line = series;
+  let seenPhaseOne = false;
+  while (true) {
+    const game = activeGame(line);
+    const step = currentStep(game);
+    if (!step) {
+      if (seenPhaseOne || line.active + 1 >= line.format) return;
+      line = setActive(line, line.active + 1);
+      continue;
+    }
+    if (step.kind === "ban" && teamOnSide(game, step.side) === actor) {
+      if (step.phase === "Ban Phase 2") {
+        yield line;
+        return;
+      }
+      if (!seenPhaseOne) yield line;
+      seenPhaseOne = true;
+    }
+    line = autoStep(line);
+  }
+}
+function rankBans(line, target, limit) {
+  const game = activeGame(line);
+  const step = currentStep(game);
+  const pools = poolStatus(line, target);
+  const filled = game.roles[sideOfTeam(game, target)];
+  const scouted = pools.filter((p) => p.entries.some((e) => e.tier !== "Pocket")).map((p) => p.role);
+  const core = pools.map((p) => ({
+    role: p.role,
+    open: p.entries.filter((e) => e.state === "open" && e.tier !== "Pocket").map((e) => e.champ)
+  }));
+  const entropy = (ban) => poolEntropy(Object.fromEntries(
+    core.map((p) => [p.role, p.open.filter((id) => id !== ban).length])
+  ), scouted);
+  const hBefore = entropy();
+  const baseline = tier1Cliff(line, line.mode, target);
+  const targets = pinchBanTargets(line, target, limit).map(({ champ: id, value, reasons }) => {
+    const pool = pools.find((p) => !filled[p.role] && p.entries.some((e) => e.champ === id && e.state === "open"));
+    const role = pool.role;
+    const before = core.find((p) => p.role === role).open;
+    const remaining = before.filter((c) => c !== id);
+    const hAfter = entropy(id);
+    const after = tier1Cliff(act(line, id), line.mode, target);
+    const base = baseline.roles.find((r) => r.role === role);
+    const projected = after.roles.find((r) => r.role === role);
+    const cliff = projected.cells.slice(line.active).map((cell) => ({
+      game: cell.game,
+      openTier1: cell.open.length,
+      delta: cell.open.length - base.cells[cell.game - 1].open.length,
+      belowDemand: cell.open.length < after.demand
+    }));
+    return {
+      champ: id,
+      name: champ(id).name,
+      role,
+      score: value,
+      survivalTier: survivalStatus(before.length),
+      comfortBefore: before.length,
+      remainingComfort: remaining,
+      comfortAfter: remaining.length,
+      tierAfter: survivalStatus(remaining.length),
+      deltaH: hBefore === null || hAfter === null ? null : hAfter - hBefore,
+      cliff,
+      rationale: reasons.map((r) => r.label).join(" \xB7 ")
+    };
+  });
+  return { phase: step.phase, slot: step.label, game: game.n, side: step.side, targets };
+}
+function banSheet(series, side, limit) {
+  const game = activeGame(series);
+  const actor = teamOnSide(game, side);
+  const target = other(actor);
+  const phases = Array.from(banTurns(series, actor), (line) => rankBans(line, target, limit));
+  return { game: game.n, slot: currentStep(game)?.label, mode: series.mode, side, actor, target, phases };
+}
+function compareLocks(series, champA, champB) {
+  const a = act(series, champA);
+  const b = act(series, champB);
+  const first = saveLineBranch(series, a, champ(champA).name);
+  const pair = saveLineBranch(first.series, b, champ(champB).name);
+  const branch = (id) => pair.series.branches.find((x2) => x2.id === id);
+  const diff = compareBranches(branch(first.id), branch(pair.id), series.away, series);
+  const edge2 = (line) => {
+    const { blue, red } = evaluate(line);
+    return OBJECTIVES.map(({ axis }) => blue.radar[axis] - red.radar[axis]);
+  };
+  const x = edge2(a);
+  const y = edge2(b);
+  const objectives = OBJECTIVES.map(({ axis, name }, i) => ({ axis, name, a: x[i], b: y[i], delta: y[i] - x[i] }));
+  const forecast = (line) => forecastPoolCost(series, projectSeries(line, series.mode));
+  const costsA = forecast(a);
+  const costsB = forecast(b);
+  const fallout = costsA.map((cost, i) => {
+    const team = (key) => ({
+      a: cost[key].after,
+      b: costsB[i][key].after,
+      entropyA: cost[key].hAfter,
+      entropyB: costsB[i][key].hAfter
+    });
+    return { game: cost.nextGame, home: team("home"), away: team("away") };
+  });
+  return {
+    game: activeGame(series).n,
+    slot: currentStep(activeGame(series))?.label,
+    mode: series.mode,
+    perspective: diff.perspective,
+    delta: "B - A",
+    a: { champ: champA, name: champ(champA).name, edge: diff.a.edge },
+    b: { champ: champB, name: champ(champB).name, edge: diff.b.edge },
+    edgeDelta: diff.edgeDelta,
+    teams: diff.teams,
+    objectives,
+    burns: diff.burns,
+    fallout
+  };
+}
+function stageBrief(series, maxChars) {
+  const game = activeGame(series);
+  const step = currentStep(game);
+  const top = recommend(series, 1)[0];
+  const tp = draftEdgeTrajectory(series).turningPoint;
+  const survival = analyzePoolSurvival(series, series.away);
+  const actor = teamOnSide(game, step.side);
+  const [turn] = banTurns(series, actor);
+  const ban = turn && pinchBanTargets(turn, other(actor), 1)[0];
+  const alert = (row) => row && `${discordSafe(series[row.team].tag, 8)} ${row.role} ${row.status} \xB7 ${row.left.length} comfort left`;
+  const alerts = [alert(survival.target), alert(survival.guard)].filter(Boolean);
+  const signed = (n) => n > 0 ? `+${n}` : String(n);
+  const summary = [
+    `**Coach Brief \xB7 G${game.n} ${step.label} \xB7 ${step.side} ${step.kind}**`,
+    `#1 ${champ(top.champ).name} ${top.role ?? ""} (${signed(top.score)})`,
+    tp && `Turning Point \xB7 ${tp.slot} ${champ(tp.champId).name} ${signed(tp.delta)}`,
+    `2026 \xB7 ${OBJECTIVES.map((o) => o.name).join(" \xB7 ")}`,
+    ban && `Pinch-ban G${activeGame(turn).n} ${currentStep(activeGame(turn)).label} \xB7 ${champ(ban.champ).name}`,
+    `Fearless G${survival.game} \xB7 ${alerts.join(" / ") || discordSafe(survival.alert, 130)}`
+  ].filter(Boolean).join("\n");
+  const full = `${summary}
+
+${formatDiscordBrief(series)}`;
+  return full.length <= maxChars ? full : summary.slice(0, maxChars);
 }
 
 // src/engine/lookahead.ts
@@ -1342,7 +1918,7 @@ function counterReplyTree(series, candidate) {
 
 // src/mcp/server.ts
 var PROTOCOL_VERSION = "2024-11-05";
-var SERVER_INFO = { name: "draftbook-mcp", version: "3.12.0" };
+var SERVER_INFO = { name: "draftbook-mcp", version: "3.13.0" };
 var TOOLS = [
   {
     name: "draftbook_recommend_next",
@@ -1380,6 +1956,39 @@ var TOOLS = [
     name: "draftbook_edge_trajectory",
     description: "Replay locked picks in the active game sequentially to return pick-by-pick composite edge trajectory and the exact Draft Turning Point.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
+  },
+  {
+    name: "draftbook_ban_sheet",
+    description: "Rank legal pinch bans per phase at the next ban turns for the selected team. Includes comfort depth, entropy change and projected Tier-1 supply.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        limit: { type: "integer", minimum: 1, maximum: 8, default: 5, description: "Maximum targets per phase." },
+        side: { type: "string", enum: ["blue", "red"], description: "Current side of the banning team. Defaults to the team on the clock." }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "draftbook_compare_branches",
+    description: "Compare two legal locks at the current slot. Deltas are B minus A. Project remaining slots with the top recommendation for G4/G5 comfort fallout.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        champA: { type: "string", description: "Champion ID or display name. Defaults to #1." },
+        champB: { type: "string", description: "Champion ID or display name. Defaults to #2." }
+      },
+      additionalProperties: false
+    }
+  },
+  {
+    name: "draftbook_stage_brief",
+    description: "Return paste-ready Discord Markdown with the active call, Turning Point, objective windows, pinch ban and Fearless alerts.",
+    inputSchema: {
+      type: "object",
+      properties: { maxChars: { type: "integer", minimum: 500, maximum: 2e3, default: 1900 } },
+      additionalProperties: false
+    }
   }
 ];
 var normalize = (s) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -1387,6 +1996,14 @@ function resolveChampion(input) {
   const key = normalize(input);
   if (!key) return null;
   return CHAMPIONS.find((c) => c.id === key || normalize(c.name) === key)?.id ?? null;
+}
+function integerArg(args, key, min, max, fallback) {
+  const value = args[key];
+  if (value === void 0) return fallback;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) {
+    throw new Error(`${key} must be an integer from ${min} to ${max}.`);
+  }
+  return value;
 }
 function executeTool(name, args = {}) {
   const series = demoMidSeries();
@@ -1454,6 +2071,25 @@ function executeTool(name, args = {}) {
       points: traj.points.map((p) => ({ ...p, name: champ(p.champId).name }))
     };
   }
+  if (name === "draftbook_ban_sheet") {
+    const side = args.side === void 0 ? currentStep(series.games[series.active])?.side : args.side;
+    if (side !== "blue" && side !== "red") throw new Error("side must be blue or red.");
+    return banSheet(series, side, integerArg(args, "limit", 1, 8, 5));
+  }
+  if (name === "draftbook_compare_branches") {
+    const recs = recommend(series, 2);
+    const candidate = (key, rank) => {
+      const input = args[key] === void 0 ? recs[rank]?.champ : args[key];
+      if (typeof input !== "string" || !input.trim()) throw new Error(`${key} must be a champion ID or display name.`);
+      const id = resolveChampion(input);
+      if (!id) throw new Error(`Unknown champion "${input}".`);
+      return id;
+    };
+    return compareLocks(series, candidate("champA", 0), candidate("champB", 1));
+  }
+  if (name === "draftbook_stage_brief") {
+    return stageBrief(series, integerArg(args, "maxChars", 500, 2e3, 1900));
+  }
   throw new Error(`Unknown MCP tool: ${name}`);
 }
 var isRecord = (v) => !!v && typeof v === "object" && !Array.isArray(v);
@@ -1481,7 +2117,7 @@ function handleMcpRequest(msg) {
       return {
         jsonrpc: "2.0",
         id,
-        result: { content: [{ type: "text", text: JSON.stringify(data, null, 2) }], isError: false }
+        result: { content: [{ type: "text", text: typeof data === "string" ? data : JSON.stringify(data, null, 2) }], isError: false }
       };
     } catch (err) {
       return {
